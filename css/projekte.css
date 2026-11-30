@@ -451,3 +451,11 @@ details.bs .tot span:last-child { color: var(--muted); }
 .vg-marge { margin: 2px 0; font-size: 13px; font-weight: 600; color: #2f6b45; }
 .vg-vergl { margin: 2px 0; padding-left: 18px; font-size: 13px; }
 .vg-sheet .vg-marge { margin-top: 8px; }
+
+/* ---------- v153: Material bestellen, Sub-Erinnerungen ---------- */
+.ml-z { display: grid; grid-template-columns: 1fr 64px 76px 32px; gap: 6px; align-items: center; margin-bottom: 6px; }
+.ml-z input { min-width: 0; }
+.se-z { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: space-between; padding: 6px 8px; border-radius: 8px; background: var(--bg2, #f4f5f7); }
+.se-z.gelb { background: #fdf3dc; }
+.se-k { display: flex; gap: 6px; flex-wrap: wrap; }
+.td-akt { flex: none; white-space: nowrap; }

@@ -20,6 +20,9 @@ window.Todos = (() => {
   const team = () => window.Kalender?.team() || [];
   const werName = (id) => (id ? team().find((p) => p.id === id)?.name.split(' ')[0] || id : 'Beide');
   const ich = () => window.Kalender?.wer() || '';
+  // v153: To-dos mit Knopf (t.aktion = { typ, … }), z. B. „Bestellliste“ oder „Erinnern“. Andere Dateien melden ihre Aktion über Todos.aktion(typ, { label, icon, fn }).
+  const AKTIONEN = {};
+  const aktion = (typ, def) => { AKTIONEN[typ] = def; };
 
   async function laden() {
     const d = await db();
@@ -68,7 +71,8 @@ window.Todos = (() => {
     return `<div class="td-z${t.erledigt ? ' erl' : ''}" data-td="${t.id}">
       <button type="button" class="td-haken" data-tdok="${t.id}" aria-label="${t.erledigt ? 'Wieder öffnen' : 'Erledigt'}">${t.erledigt ? icon('check') : ''}</button>
       <button type="button" class="td-t" data-tdedit="${t.id}"><b>${esc(t.text || 'Ohne Text')}</b>
-        <span class="muted"><i class="td-prio" style="background:${PFARBE[t.prio]}"></i>${esc([PRIO.find((p) => p[0] === t.prio)[1], wann, werName(t.wer), bezugText(t)].filter(Boolean).join(' · '))}</span></button></div>`;
+        <span class="muted"><i class="td-prio" style="background:${PFARBE[t.prio]}"></i>${esc([PRIO.find((p) => p[0] === t.prio)[1], wann, werName(t.wer), bezugText(t)].filter(Boolean).join(' · '))}</span></button>
+      ${!t.erledigt && AKTIONEN[t.aktion?.typ] ? `<button type="button" class="btn secondary small td-akt" data-tdakt="${t.id}">${icon(AKTIONEN[t.aktion.typ].icon || 'chevron')} ${esc(AKTIONEN[t.aktion.typ].label)}</button>` : ''}</div>`;
   }
   /** Zeilen in einem Container binden (Erledigt-Haken, Bearbeiten). */
   function binden(el, neu) {
@@ -79,6 +83,10 @@ window.Todos = (() => {
       neu?.();
     }));
     $$('[data-tdedit]', el).forEach((b) => (b.onclick = () => bearbeiten(alle.get(b.dataset.tdedit), neu)));
+    $$('[data-tdakt]', el).forEach((b) => (b.onclick = async () => {
+      const t = alle.get(b.dataset.tdakt), A = AKTIONEN[t?.aktion?.typ]; if (!A) return;
+      try { if (await A.fn(t)) { await laden(); neu?.(); } } catch (e) { console.error(e); toast('Ging nicht: ' + e.message, 5000); }
+    }));
   }
 
   /** Bearbeiten oder neu anlegen (t = null): Text, Priorität, Datum, für wen. */
@@ -155,5 +163,5 @@ window.Todos = (() => {
   async function erledigen(id) { const t = alle.get(id); if (!t || t.erledigt) return; t.erledigt = Date.now(); await speichern(t); }
   /** Felder eines To-dos ändern (z. B. wer, wenn der Projekt-Ansprechpartner wechselt). */
   async function aendern(id, f) { const t = alle.get(id); if (!t) return; Object.assign(t, f); norm(t); await speichern(t); }
-  return { laden, anlegen, erledigen, aendern, offen, zeitraeume, zeile, binden, bearbeiten, view, liste: () => [...alle.values()] };
+  return { aktion, laden, anlegen, erledigen, aendern, offen, zeitraeume, zeile, binden, bearbeiten, view, liste: () => [...alle.values()] };
 })();

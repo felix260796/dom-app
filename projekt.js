@@ -88,8 +88,9 @@ window.Projekt = (() => {
     if (['geplant', ''].includes(norm(w.status))) { try { await window.Angebot?._intern.preisliste(); vgOffen = vergabeGewerke(w, list).filter((e) => vgStand(e.v) !== 'vergeben').length; } catch (e) { console.warn('Vergabe', e); } } // v152
     if (norm(w.status) === 'geplant') { try { await AngebotDaten.liste(w); subOffen = subOffenIds(w).length; } catch (e) { console.warn('Sub offen', e); } } // v148
     const idx = (await projectIndex()).filter((x) => x.id !== w.id);
-    idx.unshift({ id: w.id, kind: 'wohnung', nr: w.nr || '', titel: w.titel || '', status: w.status || '', baustart: w.baustart || '', versendetAm: w.versendetAm || '', nachfTage: norm(w.status) === 'angebot' ? nachfassTage(w) : '', verfasser: vf, verfasserId: teamIdVon(vf), ...nachfassIndex(w), absage: w.absage?.grund || '', subOffen, vgOffen, ua: uaOffen(w) ? 1 : 0, einsatz: bpIndex(w), kundeId: w.kundeId || '', objektId: w.objektId || '', customer: w.customer, address: w.address, room: list.length ? summary(list) : 'noch kein Raum', rooms: list.length, fort: window.Fortschritt?.kurz(w) || null, created: w.created, updated: w.updated, thumb: list.find((r) => r?.thumb)?.thumb || '' });
+    idx.unshift({ id: w.id, kind: 'wohnung', nr: w.nr || '', titel: w.titel || '', status: w.status || '', baustart: w.baustart || '', versendetAm: w.versendetAm || '', nachfTage: norm(w.status) === 'angebot' ? nachfassTage(w) : '', verfasser: vf, verfasserId: teamIdVon(vf), ...nachfassIndex(w), absage: w.absage?.grund || '', subOffen, vgOffen, ua: uaOffen(w) ? 1 : 0, erinOffen: (window.Vorbereiten?.erinOffen(w) || []).length, einsatz: bpIndex(w), kundeId: w.kundeId || '', objektId: w.objektId || '', customer: w.customer, address: w.address, room: list.length ? summary(list) : 'noch kein Raum', rooms: list.length, fort: window.Fortschritt?.kurz(w) || null, created: w.created, updated: w.updated, thumb: list.find((r) => r?.thumb)?.thumb || '' });
     await kvSet('projectIndex', idx);
+    if (['geplant', ''].includes(norm(w.status)) && window.Vorbereiten) { try { await Vorbereiten.planen(w, list); } catch (e) { console.warn('Vorbereiten', e); } } // v153: Material, Sub-Erinnerungen
     if (norm(w.status) !== 'angebot' && w.nachfass?.log?.length) nachfassTodosZu(w.id); // zugesagt oder abgesagt: Nachfassen ist erledigt
   }
   const neuesProjekt = () => ({ id: uid(), kind: 'wohnung', created: Date.now(), customer: '', address: '', rooms: [], mappe: {}, pdfProducts: true, pdfPrices: false, pdfEvening: true });
@@ -321,6 +322,7 @@ window.Projekt = (() => {
     if ($('#wSubAuf')) subAuftragKarte($('#wSubAuf'), w).catch((e) => console.warn('Auftrag an Subs', e));
     if ($('#wBsInfo')) bsInfoKarte($('#wBsInfo'), w).catch((e) => console.warn('Baustart mitteilen', e));
     if ($('#wVzHin')) vzHinweis($('#wVzHin'), w).catch((e) => console.warn('Vorauszahlung', e));
+    if ($('#wVorb')) window.Vorbereiten?.hinweise($('#wVorb'), w, list, () => neuZeichnen(w)); // v153: Material knapp, Sub ohne Antwort
     if ($('#wBauplan')) bauplanKarte($('#wBauplan'), w).catch((e) => console.warn('Bauzeitenplan', e));
     $$('[data-bsinfo]').forEach((b) => (b.onclick = async () => { w.baustartFrage = { t: Date.now(), alt: '', neu: w.baustart || '' }; await save(w); await neuZeichnen(w); setTimeout(() => $('#wBsInfo')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250); }));
     zahlplanBind(w);
@@ -568,6 +570,8 @@ window.Projekt = (() => {
   function jetztDran(w, list) {
     const st = norm(w.status), f = window.Fortschritt?.kurz(w);
     if (st === 'geplant' && uaOffen(w)) return { text: 'Unterschrift des Kunden fehlt noch', sub: `${w.zusageMuendlich.notiz || 'Mündlich zugesagt'}${w.zusageMuendlich.geschickt ? ` · Auftragserteilung geschickt am ${datumText(new Date(w.zusageMuendlich.geschickt.t).toISOString().slice(0, 10))}` : ''}`, knopf: 'Zur Unterschrift', ziel: 'unterschrift', gelb: true };
+    const eo = window.Vorbereiten?.erinOffen(w) || []; // v153: Sub hat auf die Vortags-Erinnerung nicht geantwortet
+    if (eo.length) return { text: eo.length === 1 ? `${Partner.titel(eo[0].p) || 'Subunternehmer'} hat auf die Erinnerung nicht geantwortet` : `${eo.length} Subunternehmer haben auf die Erinnerung nicht geantwortet`, sub: eo.map(({ e, p }) => `${Partner.titel(p) || 'Sub'}: Einsatz am ${datumText(e.von)}`).join(' · '), knopf: 'Zu den Subunternehmern', ziel: 'subs', gelb: true };
     if (['geplant', ''].includes(st) && list) { // v152: Vergabe je Gewerk
       let o = []; try { o = vergabeGewerke(w, list).filter((e) => vgStand(e.v) !== 'vergeben'); } catch {}
       if (o.length) { const N = +vorgabe('subBestaetigungVorBaustart') || 5; return { text: o.length === 1 ? `Gewerk ${o[0].name} noch nicht vergeben` : `${o.length} Gewerke noch nicht vergeben`, sub: o.map((e) => e.name).join(', '), knopf: 'Zur Vergabe', ziel: 'vergabe', gelb: !!w.baustart && -seitTagen(w.baustart) <= N }; }
@@ -576,8 +580,12 @@ window.Projekt = (() => {
     if (st === 'geplant') {
       const sg = subGelb(w); // v148: Sub-Bestätigung fehlt kurz vor Baustart → gelb
       if (sg) return { text: sg === 1 ? 'Ein Subunternehmer hat noch nicht bestätigt' : `${sg} Subunternehmer haben noch nicht bestätigt`, sub: `Baustart am ${datumText(w.baustart)} · ${subOffenNamen(w)}`, knopf: 'Zu den Subunternehmern', ziel: 'subs', gelb: true };
+      const mz = list && window.Vorbereiten ? Vorbereiten.matZeilen(w, list) : []; // v153: Material „von uns“
+      const matJd = () => ({ text: 'Material bestellen', sub: `Baustart am ${datumText(w.baustart)} · ${mz.length} ${mz.length === 1 ? 'Position' : 'Positionen'} mit Material von uns`, knopf: 'Bestellliste öffnen', ziel: 'material', gelb: Vorbereiten.matKnapp(w, list) });
+      if (mz.length && !w.bestellungen?.length && Vorbereiten.matKnapp(w, list)) return matJd();
       if (w.auftragsbestaetigung && !w.auftragsbestaetigung.gesendetAm) return { text: 'Auftragsbestätigung an den Kunden', sub: `Baustart am ${datumText(w.baustart)}`, knopf: 'Ansehen und senden', ziel: 'ab' };
       if (!w.schritte?.length) return { text: 'Leistungen für die Baustelle festlegen', sub: `Baustart am ${datumText(w.baustart)}`, knopf: 'Zur Baustelle', ziel: 'fortschritt' };
+      if (!w.bestellungen?.length && mz.length) return matJd();
       if (!w.bestellungen?.length) return { text: 'Material bestellen', sub: `Baustart am ${datumText(w.baustart)}`, knopf: 'Bestellung eintragen', ziel: 'bestellung' };
       return { text: `Baustart am ${datumText(w.baustart)}`, sub: 'Alles vorbereitet.', knopf: 'Zur Baustelle', ziel: 'fortschritt' };
     }
@@ -623,6 +631,7 @@ window.Projekt = (() => {
       </div>`;
     const uebersicht = `
       ${statusKarte(w)}
+      <div id="wVorb"></div>
       <div id="wBsInfo"></div>
       <div id="wSubAbs"></div>
       ${norm(w.status) === 'geplant' ? '<div class="card pj-todo" id="wTodo"></div>' : ''}
@@ -678,6 +687,7 @@ window.Projekt = (() => {
     else if (ziel === 'vergabe') setTimeout(() => springe('#wVergabe'), 350);
     else if (ziel === 'fortschritt') springe('#wFort');
     else if (ziel === 'bestellung') setTimeout(() => springe('#wBau'), 150);
+    else if (ziel === 'material') window.Vorbereiten?.bestellliste(w, async () => { await view(); window.scrollTo(0, 0); });
     else if (ziel === 'abnahme') setTimeout(() => springe('#wAbn'), 300);
   }
   /** „Was ist zu tun“ im Schritt Einplanen: abhaken ergibt sich aus den Daten, Tippen führt zur Stelle. */
@@ -2404,7 +2414,7 @@ window.Projekt = (() => {
   /** Für To-dos: eine Team-ID, '' = beide (ein To-do, das beide sehen; wer es erledigt, hakt es für beide ab). */
   function projektWer(w) { const ids = ansprechIds(w); return ids.length === 1 ? ids[0] : ''; }
   /** Einplanungs-To-dos (gehen an den Projekt-Ansprechpartner). Spätere Versionen tragen ihre Arten hier ein. */
-  const EINPLAN_ARTEN = ['vergabe', 'subBeauftragen', 'subBestaetigung'];
+  const EINPLAN_ARTEN = ['vergabe', 'subBeauftragen', 'subBestaetigung', 'material', 'subErinnerung'];
   /** Ansprechpartner geändert: offene Einplanungs-To-dos des Vorgangs bekommen den neuen Empfänger. */
   async function einplanTodosWer(w) {
     if (!window.Todos?.aendern) return;
@@ -2795,6 +2805,7 @@ window.Projekt = (() => {
             <span class="sa-schritte">${SA_STAND.map(([id, n]) => `<i class="${rang(stand) >= rang(id) ? 'on' : ''}">${n}</i>`).join('')}</span></div>
           ${info ? `<small class="muted">${esc(info)}</small>` : ''}
           ${chk.ok || stand === 'bestaetigt' ? '' : `<p class="sa-48b">${esc(chk.text)}</p>`}
+          ${window.Vorbereiten?.subZeile(w, pid) || ''}
           <div class="sa-knoepfe">
             ${stand === 'angefragt' ? knopf('data-saneu', e?.dokKey ? 'Neu erstellen' : 'Auftrag erstellen', 'file', !!e?.dokKey) : ''}
             ${e?.dokKey ? knopf('data-saans', 'Ansehen', 'eye') : ''}
@@ -2806,6 +2817,7 @@ window.Projekt = (() => {
     $$('[data-saneu]', el).forEach((b) => (b.onclick = () => subAuftragErstellen(w, b.dataset.saneu).catch((e) => { console.error(e); toast('Auftrag ging nicht: ' + e.message, 5000); })));
     $$('[data-sasend]', el).forEach((b) => (b.onclick = () => subAuftragSenden(w, b.dataset.sasend)));
     $$('[data-sabest]', el).forEach((b) => (b.onclick = () => subAuftragBestaetigt(w, b.dataset.sabest)));
+    window.Vorbereiten?.binden(el, w, () => neuZeichnen(w)); // v153: Erinnern, Antwort erhalten
     $$('[data-saans]', el).forEach((b) => (b.onclick = async () => {
       const e = (w.subAuftraege || []).find((x) => x.partnerId === b.dataset.saans); const d = (w.dokumente || []).find((x) => x.key === e?.dokKey);
       if (d) await dateiZeigen(await kvGet(d.key), d);
@@ -3011,7 +3023,7 @@ window.Projekt = (() => {
   /** Kleine Hinweise in Projektlisten (Karte, PC-Tabelle, Dashboard): Unterschrift ausstehend (v151), Sub-Bestätigung fehlt (v148). */
   function listeHinweise(x) {
     const vg = +x?.vgOffen || 0;
-    return (x?.ua ? ' <span class="pc-gelb pc-ua">Unterschrift ausstehend</span>' : '') + (vg ? ` <span class="pc-gelb pc-vg">${vg === 1 ? '1 Gewerk' : vg + ' Gewerke'} nicht vergeben</span>` : '') + (subGelb(x) ? ' <span class="pc-gelb">Sub-Bestätigung fehlt</span>' : '');
+    return (x?.ua ? ' <span class="pc-gelb pc-ua">Unterschrift ausstehend</span>' : '') + (+x?.erinOffen ? ' <span class="pc-gelb pc-erin">Sub hat nicht geantwortet</span>' : '') + (vg ? ` <span class="pc-gelb pc-vg">${vg === 1 ? '1 Gewerk' : vg + ' Gewerke'} nicht vergeben</span>` : '') + (subGelb(x) ? ' <span class="pc-gelb">Sub-Bestätigung fehlt</span>' : '');
   }
   function subGelbHtml(w) {
     const n = subGelb(w); if (!n) return '';
@@ -3476,7 +3488,7 @@ window.Projekt = (() => {
     return w2;
   }
 
-  return { vergabeGewerke, vergabeStand: vgStand, vergabePreis: vgPreis, subBeteiligt, unterschriftOffen: uaOffen, unterschriftAblegen, abTodoNachVergabe, bindungVon, kalkUnsicher, zusageMuendlich, listeHinweise, absageFragen, absageWiedervorlage, absageAbw, alsVorlageKopieren, plusMonate, automatik, anlegen, angebotVersendet, gesperrt, gesperrtFrage, angebotKopieren, dateiZeigen, nachfassen, nachfassTage, nachfassFaellig, nachfassUeber, nachfassStaffel, nachfassFuerMich, nachfassStand, nachfassVorschlag, nachgefasst, nachfassNachricht, nachfassEmpfaenger, subAbsageListe, verfasserVon, teamIdVon, zusageUnterschrieben, zusageTodos, nachweisText, ansprechName, ansprechIds, projektWer, einplanTodosWer, EINPLAN_ARTEN, subAuftragListe, subLeistungen, subAuftragPdf, frei48b, subGelb, subOffenIds, bsEmpfaenger, bpKalender, bpEnde, bpEinsatzSatz, vzHinweis, seitTagen, STATUS, ANGEBOT, ALLE, PHASEN, phase, farbe, pill, norm, zugesagt, statusName, statusKurz, raumAngebot, angebotMerken, forget, neu, neuDirekt, neuFuer, kundeUebernehmen, oeffnen, view, mappeView, moodboardView, migrate, raum, raeume, raumGespeichert, raumEntfernt, save, wahl, PKG_IDS, _intern: { gesamtDoc, kundeUnterschreibt, wegFragen, wegText, versandStand, versandPruefen, sendenMitMappe, alsVersendet, angebotSpeichern, titel, addRoom, raumAusScan, raumAnlegen, reiterSetzen, auftragsbestaetigung } };
+  return { vergabeGewerke, vergabeStand: vgStand, vergabePreis: vgPreis, subBeteiligt, unterschriftOffen: uaOffen, unterschriftAblegen, abTodoNachVergabe, bindungVon, kalkUnsicher, zusageMuendlich, listeHinweise, absageFragen, absageWiedervorlage, absageAbw, alsVorlageKopieren, plusMonate, automatik, anlegen, angebotVersendet, gesperrt, gesperrtFrage, angebotKopieren, dateiZeigen, nachfassen, nachfassTage, nachfassFaellig, nachfassUeber, nachfassStaffel, nachfassFuerMich, nachfassStand, nachfassVorschlag, nachgefasst, nachfassNachricht, nachfassEmpfaenger, subAbsageListe, verfasserVon, teamIdVon, zusageUnterschrieben, zusageTodos, nachweisText, ansprechName, ansprechIds, projektWer, einplanTodosWer, EINPLAN_ARTEN, subAuftragListe, subLeistungen, subAuftragPdf, frei48b, subGelb, subOffenIds, bsEmpfaenger, bpKalender, bpEnde, bpEinsatzSatz, vzHinweis, seitTagen, STATUS, ANGEBOT, ALLE, PHASEN, phase, farbe, pill, norm, zugesagt, statusName, statusKurz, raumAngebot, angebotMerken, forget, neu, neuDirekt, neuFuer, kundeUebernehmen, oeffnen, view, mappeView, moodboardView, migrate, raum, raeume, raumGespeichert, raumEntfernt, save, wahl, PKG_IDS, _intern: { saZeitleiste, gesamtDoc, kundeUnterschreibt, wegFragen, wegText, versandStand, versandPruefen, sendenMitMappe, alsVersendet, angebotSpeichern, titel, addRoom, raumAusScan, raumAnlegen, reiterSetzen, auftragsbestaetigung } };
 })();
 // Ältere Aufrufe (PR „Wohnungen“) laufen weiter
 window.Wohnung = { neu: () => Projekt.neu(), oeffnen: (id) => Projekt.oeffnen(id), view: () => Projekt.view(), raumGespeichert: (p) => Projekt.raumGespeichert(p), raumEntfernt: (p) => Projekt.raumEntfernt(p) };

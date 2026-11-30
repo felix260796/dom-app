@@ -20,13 +20,15 @@ window.Baustelle = (() => {
       <div class="plist">${best.map((b) => `<button class="pcard" data-best="${b.id}"><span class="pc-ph">${icon('clipboard')}</span>
         <span class="pc-t"><b>${esc(b.was || 'Bestellung')}</b>
           <span class="pills"><span class="st-pill" style="--c:${b.status === 'geliefert' ? '#2f8a57' : b.liefertermin && b.liefertermin < heute() ? '#c0392b' : '#3b6ea8'}">${b.status === 'geliefert' ? 'Geliefert' : 'Bestellt'}</span><span class="muted">${esc(vonText(b))}</span></span>
-          ${b.status !== 'geliefert' && b.liefertermin ? `<span class="muted">Liefertermin ${esc(tag(b.liefertermin))}</span>` : ''}</span>${icon('chevron', 'pc-chev')}</button>`).join('')}</div>
+          ${b.status !== 'geliefert' && b.liefertermin ? `<span class="muted">Liefertermin ${esc(tag(b.liefertermin))}${b.weg && b.weg !== 'eingetragen' ? ' · bestellt per ' + esc(window.Besuch?.WEG_NAME?.[b.weg] || b.weg) : ''}</span>` : ''}</span>${icon('chevron', 'pc-chev')}</button>`).join('')}</div>
+      ${window.Vorbereiten?.matZeilen(w, list).length ? `<button class="add-room" id="bstMat" style="width:100%;margin-top:8px">${icon('clipboard')} Material aus dem Angebot bestellen</button>` : ''}
       <button class="add-room" id="bstNeu" style="width:100%;margin-top:8px">${icon('plus')} Bestellung eintragen</button>`;
     const abHtml = `<div class="docs" style="margin-top:${teil ? 0 : 14}px"><button class="doc" id="abnahme"><span class="d-ico ${ab?.unterschriftKunde ? 'navy' : 'brass'}">${icon('check')}</span>
         <span class="d-t"><b>Abnahmeprotokoll</b><span>${ab?.unterschriftKunde ? `Abgenommen am ${esc(tag(ab.datum))}${maengelOffen ? ` · ${maengelOffen} ${maengelOffen === 1 ? 'Mangel' : 'Mängel'} offen` : ''}` : 'Mit dem Kunden durchgehen und auf dem Handy unterschreiben lassen'}</span></span>${icon('chevron', 'pc-chev')}</button></div>`;
     el.innerHTML = teil === 'abnahme' ? abHtml : teil === 'bestellungen' ? bestHtml : bestHtml + abHtml;
     const zurueck = () => Projekt.view();
     if ($('#bstNeu', el)) $('#bstNeu', el).onclick = () => bestellung(w, null, zurueck);
+    if ($('#bstMat', el)) $('#bstMat', el).onclick = () => Vorbereiten.bestellliste(w, zurueck); // v153
     $$('[data-best]', el).forEach((b) => (b.onclick = () => bestellung(w, best.find((x) => x.id === b.dataset.best), zurueck)));
     if ($('#abnahme', el)) $('#abnahme', el).onclick = () => abnahme(w, list, zurueck);
   }
