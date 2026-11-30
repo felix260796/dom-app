@@ -581,3 +581,9 @@ details.bs .tot span:last-child { color: var(--muted); }
 .mg-gw.ok { color: #2f8a57; }
 .mg-gw.ab { color: #8a8f98; }
 .mg-hin { margin: 0 2px 10px; color: #b7791f; }
+
+/* ---------- Vorher/Nachher, Bewertung (v162) ---------- */
+.ab-vn { margin: 4px 2px 8px; }
+.kb-karte { border-left: 4px solid #b8862f; margin: 0 0 12px; }
+.kb-h { display: block; margin-bottom: 4px; }
+.kb-sterne i { cursor: pointer; }

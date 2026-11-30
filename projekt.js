@@ -279,6 +279,7 @@ window.Projekt = (() => {
     if ($('#wKosten')) window.Finanzen?.projektAbschnitt($('#wKosten'), w);
     if ($('#wRech')) window.Rechnung?.projektAbschnitt($('#wRech'), w, $('#wNt') || phase(w) !== 'angebot' ? 'rechnungen' : '');
     if ($('#wNt')) window.Rechnung?.projektAbschnitt($('#wNt'), w, 'nachtraege');
+    if (window.Abnahme && $('#wBewertung')) Abnahme.bewertungKarte($('#wBewertung'), w).catch((e) => console.warn('Bewertung', e)); // v162 (C11)
     if (window.Abnahme && $('#wGewaehr')) Abnahme.zeile($('#wGewaehr'), w, list).catch((e) => console.warn('Gewährleistung', e)); // v161 (C7)
     if (window.Nachtrag && $('#wNtZus')) Nachtrag.hinweis($('#wNtZus'), w).catch((e) => console.warn('Nachtrag', e)); // v160: Zusage fehlt
     if ($('#wStd')) window.Tagebuch?.stundenKarte($('#wStd'), w, list).catch((e) => console.warn('Stunden', e)); // v156: abrechenbare Stunden aus dem Bautagebuch
@@ -652,6 +653,7 @@ window.Projekt = (() => {
     const uebersicht = `
       ${statusKarte(w)}
       <div id="wGewaehr"></div>
+      <div id="wBewertung"></div>
       <div id="wNtZus"></div>
       <div id="wVorb"></div>
       <div id="wBsInfo"></div>

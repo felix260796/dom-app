@@ -158,6 +158,7 @@ window.SubProfil = (() => {
     for (const b of w.bestellungen || []) if (b.partnerId) ids.add(b.partnerId);
     for (const t of window.Kalender?.eintraege?.('2020-01-01', '2040-12-31', { filter: false }) || []) if (t.typ === 'termin' && t.projektId === w.id) for (const id of [t.partnerId, ...(t.partnerIds || [])]) if (id) ids.add(id);
     for (const s of w.sterne || []) ids.add(s.partnerId);
+    try { for (const id of window.Projekt?.subBeteiligt?.(w) || []) ids.add(id); } catch {} // v162: vergebene und beauftragte Subs
     return [...ids].map((id) => window.Partner?.byId(id)).filter((p) => p && p.art !== 'lief');
   }
   async function sterneAbschnitt(el, w, speichern) {

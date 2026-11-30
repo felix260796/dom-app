@@ -8,6 +8,8 @@
  * - Gewährleistungsmangel: Maengel mit quelle 'gewaehr', optional m.gewerk; mangelFrist zeigt, ob die Frist für sein Gewerk noch läuft.
  * - Abnahme verweigert: Vorlage „Frist zur Abnahme setzen“ (Vorgabe textAbnahmeFrist, Platzhalter zum rechtlichen Prüfen), w.abnahmeFrist = [{ t, frist, weg, wer }]
  * - Merkliste vor der Abnahme: offene Mängel, offene Änderungswünsche, Nachträge ohne Zusage, Probleme aus dem Tagebuch, „beim nächsten Mal ansprechen“
+ * - v162: nach der Abnahme Vorher/Nachher an den Kunden (vorherNachher, w.vorherNachher), nach bezahlter Schlussrechnung intern bewerten
+ *   (w.kundeBewertung = { sterne, notiz, t, wer }) und „Um Bewertung bitten“ (Vorgabe bewertungLink, w.bewertungAnfrage), ohne Review Gating.
  * - To-dos (still, aus Projekt.save über planen): „Abnahmetermin vereinbaren“ (alle Schritte abgehakt) und „Schlussrechnung schreiben“
  *   (abgenommen und alle Mängel aus Baustelle/Abnahme erledigt), beide an projektWer(w). Nichts geht von selbst raus. */
 window.Abnahme = (() => {
@@ -246,5 +248,98 @@ window.Abnahme = (() => {
     if (['rechnung', 'bezahlt'].includes(st) && !geprueft.has('zu:' + sS)) { geprueft.add('zu:' + sS); await todoZu(sS); }
   }
 
-  return { teile, startFuer, jahreFuer, gewerke, gewaehr, mangelFrist, fristText, zeile, merkliste, merkHtml, subsAnbieten, fristSetzen, extras, planen, abgenommen };
+  // ---------- v162: nach der Abnahme Vorher/Nachher an den Kunden (C10) ----------
+  /** Paare je Bereich (Fotowelt, v159), nur mit Vorher UND Nachher. → [{ name, vorher, nachher }] */
+  async function paare(w, list) {
+    if (!window.Fotowelt) return [];
+    const { bilder } = await Fotowelt.laden(w);
+    return Fotowelt.gruppen(w, list, bilder || []).filter((g) => g.vorher && g.nachher).map((g) => ({ name: g.name, vorher: g.vorher, nachher: g.nachher }));
+  }
+  async function vorherNachher(w, list, fertig) {
+    const k = Kunden.byId(w.kundeId); if (!k) return toast('Bitte zuerst einen Kunden zuordnen.');
+    const pp = await paare(w, list);
+    if (!pp.length) return toast('Noch kein Vorher/Nachher-Paar. Im Reiter Baustelle unter Fotos ein Vorher- und ein Nachher-Foto festlegen.', 5000);
+    const werte = { anrede: Kunden.briefAnrede?.(k) || 'Guten Tag,', projekt: w.titel || 'Projekt', anzahl: String(pp.length) };
+    const text = textVon('textVorherNachher', werte), betreff = textVon('textVorherNachherBetreff', werte) || 'Vorher und nachher';
+    const daten = new Map();
+    for (const p of pp) for (const b of [p.vorher, p.nachher]) if (!daten.has(b.id)) daten.set(b.id, (await kvGet('bild:' + b.id)) || b.thumb || '');
+    const datei = `Vorher_Nachher_${(w.titel || 'Projekt').replace(/[^\wäöüÄÖÜß-]+/g, '_').slice(0, 40)}`;
+    let pdf;
+    try {
+      pdf = await Besuch.brief({ anschrift: Kunden.postanschrift?.(k) || Besuch.anschriftVon(k), betreff, text, datei, danach: async ({ doc, y, M, platz }) => {
+        const bw = 82, bh = 61;
+        for (const p of pp) {
+          y = await platz(y + 2, bh + 14);
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(30); doc.text(String(p.name), M, y); y += 5;
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110); doc.text('Vorher', M, y); doc.text('Nachher', M + bw + 6, y); y += 2;
+          for (const [i, b] of [p.vorher, p.nachher].entries()) { const d = daten.get(b.id); if (d) { try { await addFit(doc, d, M + i * (bw + 6), y, bw, bh, 'JPEG'); } catch (e) { console.warn(e); } } }
+          y += bh + 6;
+        }
+      } });
+    } catch (e) { console.error(e); return toast('PDF ging nicht: ' + (e.message || e), 5000); }
+    const jpgs = [];
+    for (const [i, p] of pp.entries()) for (const [art, b] of [['vorher', p.vorher], ['nachher', p.nachher]]) {
+      const d = daten.get(b.id); if (!d) continue;
+      try { const bl = await (await fetch(d)).blob(); jpgs.push(new File([bl], `${i + 1}_${String(p.name).replace(/[^\wäöüÄÖÜß-]+/g, '_')}_${art}.jpg`, { type: bl.type || 'image/jpeg' })); } catch {}
+    }
+    const weg = await Besuch.nachricht(window.Projekt?.nachfassEmpfaenger?.(k) || k, 'Vorher/Nachher an den Kunden', text, betreff, { anhang: pdf, zusatz: jpgs, datei, mail: Kunden.angebotMail?.(k), mailLabel: 'für Angebote' });
+    if (!wegGilt(weg)) return;
+    w.vorherNachher = [...(Array.isArray(w.vorherNachher) ? w.vorherNachher : []), { t: Date.now(), weg, wer: werKurz(), paare: pp.length }];
+    await Projekt.save(w);
+    try { await kZeitleiste(k, `Vorher/Nachher geschickt per ${Besuch.WEG_NAME?.[weg] || weg}: Projekt „${w.titel || 'Projekt'}“, ${pp.length} ${pp.length === 1 ? 'Bereich' : 'Bereiche'}`, weg === 'mail' ? 'mail' : 'notiz'); } catch (e) { console.warn(e); }
+    toast('Vermerkt');
+    if (fertig) fertig();
+  }
+  /** Unter dem Abnahmeprotokoll, sobald abgenommen: „Vorher/Nachher an den Kunden“ (nur per Tipp). */
+  async function nachAbnahme(el, w, list, zur) {
+    if (!el) return;
+    if (!abgenommen(w)) { el.innerHTML = ''; return; }
+    const n = (await paare(w, list).catch(() => [])).length, z = (w.vorherNachher || []).slice(-1)[0];
+    el.innerHTML = `<button type="button" class="btn secondary small" id="abVn" style="margin-top:8px">${icon('image')} Vorher/Nachher an den Kunden</button>
+      <p class="hint ab-vn">${n ? `${n} ${n === 1 ? 'Paar' : 'Paare'} aus den Fotos` : 'Noch kein Paar: unter Fotos ein Vorher- und ein Nachher-Foto festlegen'}${z ? ` · zuletzt geschickt am ${esc(tagT(z.t))} per ${esc(Besuch.WEG_NAME?.[z.weg] || z.weg)}` : ''}</p>`;
+    $('#abVn', el).onclick = () => vorherNachher(w, list, zur).catch((e) => { console.error(e); toast('Ging nicht: ' + e.message, 4000); });
+  }
+
+  // ---------- v162: Bewertung (C11), KEIN Review Gating ----------
+  /** Schlussrechnung gültig und bezahlt? */
+  async function schlussBezahlt(w) {
+    if (!window.Rechnung) return false;
+    await Rechnung.laden();
+    return Rechnung.fuerProjekt(w.id).some((r) => r.art === 'schluss' && Rechnung.gilt(r) && r.bezahlt && !r.storniert);
+  }
+  /** Karte in der Projekt-Übersicht nach Zahlungseingang der Schlussrechnung: erst intern bewerten, dann „Um Bewertung bitten“.
+   *  Die interne Bewertung entscheidet NICHT, ob der Knopf erscheint (kein Review Gating): er steht immer da, sobald ein Link eingetragen ist. */
+  async function bewertungKarte(el, w) {
+    if (!el) return;
+    const st = window.Projekt?.norm?.(w.status) ?? w.status;
+    if (!['fertig', 'rechnung', 'bezahlt'].includes(st) || !(await schlussBezahlt(w))) { el.innerHTML = ''; return; }
+    const kb = w.kundeBewertung || {}, link = String(vorgabe('bewertungLink') || '').trim(), z = (w.bewertungAnfrage || []).slice(-1)[0];
+    el.innerHTML = `<div class="card kform kb-karte">
+      <b class="kb-h">Wie lief das Projekt? (intern)</b>
+      <span class="sp-sterne gross kb-sterne">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= (+kb.sterne || 0) ? 'an' : ''}" data-kbs="${i}">★</i>`).join('')}</span>
+      <input type="text" id="kbNotiz" value="${esc(kb.notiz || '')}" placeholder="Notiz (optional, nur intern)" autocomplete="off">
+      <p class="hint" style="margin:4px 0 8px">Nur für euch. Ob du den Kunden um eine Bewertung bittest, entscheidest du selbst, unabhängig von den Sternen.</p>
+      ${link ? `<button type="button" class="btn block" id="kbBitte">${icon('sparkle')} Um Bewertung bitten</button>`
+        : `<p class="hint kb-fehlt">Für „Um Bewertung bitten“ fehlt der Google-Bewertungslink: Einstellungen › Abläufe & Listen › Abnahme und Gewährleistung › Google-Bewertungslink.</p>`}
+      ${z ? `<p class="hint kb-zul" style="margin:6px 0 0">Gebeten am ${esc(tagT(z.t))} per ${esc(Besuch.WEG_NAME?.[z.weg] || z.weg)}</p>` : ''}</div>`;
+    const sichern = async () => { w.kundeBewertung = { sterne: +kb.sterne || 0, notiz: $('#kbNotiz', el).value.trim(), t: Date.now(), wer: werKurz() }; await Projekt.save(w); };
+    $$('[data-kbs]', el).forEach((i) => (i.onclick = async () => { kb.sterne = +i.dataset.kbs; await sichern(); bewertungKarte(el, w); }));
+    $('#kbNotiz', el).onchange = () => sichern();
+    if ($('#kbBitte', el)) $('#kbBitte', el).onclick = () => bewertungBitten(w, () => bewertungKarte(el, w)).catch((e) => { console.error(e); toast('Ging nicht: ' + e.message, 4000); });
+  }
+  async function bewertungBitten(w, fertig) {
+    const k = Kunden.byId(w.kundeId); if (!k) return toast('Bitte zuerst einen Kunden zuordnen.');
+    const link = String(vorgabe('bewertungLink') || '').trim(); if (!link) return toast('Bitte zuerst den Google-Bewertungslink in den Einstellungen eintragen.', 4000);
+    const werte = { anrede: Kunden.briefAnrede?.(k) || 'Guten Tag,', projekt: w.titel || 'Projekt', link };
+    const weg = await Besuch.nachricht(window.Projekt?.nachfassEmpfaenger?.(k) || k, 'Um Bewertung bitten', textVon('textBewertungBitte', werte), textVon('textBewertungBetreff', werte),
+      { mail: Kunden.angebotMail?.(k), mailLabel: 'für Angebote', anschrift: Kunden.postanschrift?.(k) || Besuch.anschriftVon(k), datei: `Bewertung_${w.titel || 'Projekt'}` });
+    if (!wegGilt(weg)) return;
+    w.bewertungAnfrage = [...(Array.isArray(w.bewertungAnfrage) ? w.bewertungAnfrage : []), { t: Date.now(), weg, wer: werKurz() }];
+    await Projekt.save(w);
+    try { await kZeitleiste(k, `Um Bewertung gebeten per ${Besuch.WEG_NAME?.[weg] || weg}: Projekt „${w.titel || 'Projekt'}“`, weg === 'mail' ? 'mail' : 'notiz'); } catch (e) { console.warn(e); }
+    toast('Vermerkt');
+    if (fertig) fertig();
+  }
+
+  return { teile, startFuer, jahreFuer, gewerke, gewaehr, mangelFrist, fristText, zeile, merkliste, merkHtml, subsAnbieten, fristSetzen, extras, planen, abgenommen, paare, vorherNachher, nachAbnahme, schlussBezahlt, bewertungKarte, bewertungBitten };
 })();
