@@ -6,7 +6,7 @@
  * Kern-Funktionen (Speicher, KI, Bilder) stehen in core.js. */
 
 // ---------- Symbole (einfache Linien-Icons) ----------
-const APP_VERSION = '159';
+const APP_VERSION = '160';
 const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   camera: '<path d="M3 8.5A2 2 0 0 1 5 6.5h2l1.6-2h6.8l1.6 2h2a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.6"/>',
@@ -113,6 +113,7 @@ const tabState = {};
 const TAB_ALIAS = { auftraege: 'angebote', kontakte: 'kunden' };
 function switchTab(tab, restore) {
   tab = TAB_ALIAS[tab] || tab;
+  window.AngebotDaten?.fokus?.(null); state.angebotZurueck = null; // v160: Nachtrag nicht mehr in Bearbeitung
   // Einstellungen sind kein Reiter unten: merken, woher man kam, damit „Zurück“ dorthin führt
   if (tab === 'einstellungen' && state.tab !== 'einstellungen') window.__vorEinst = { tab: state.tab, s: { project: state.project, wohnung: state.wohnung, kunde: state.kunde, objekt: state.objekt, partner: state.partner } };
   // „Heute“ lässt sich mit dem X schließen: merken, welcher Reiter davor offen war

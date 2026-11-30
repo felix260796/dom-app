@@ -85,7 +85,9 @@ window.Projekt = (() => {
     if (nachfassMerken(w, list)) await kvSet(key(w.id), w); // Größe fürs Nachfassen (v141)
     const vf = norm(w.status) === 'angebot' ? verfasserVon(w, list) : '';
     let subOffen = 0, vgOffen = 0;
-    if (['geplant', ''].includes(norm(w.status))) { try { await window.Angebot?._intern.preisliste(); vgOffen = vergabeGewerke(w, list).filter((e) => vgStand(e.v) !== 'vergeben').length; } catch (e) { console.warn('Vergabe', e); } } // v152
+    const imNt = AngebotDaten.aktivSync(w)?.art === 'nachtrag'; // v160: Nachtrag offen, Räume zeigen auf ihn: Vergabe-Stand vom letzten Mal behalten
+    if (imNt) vgOffen = (await projectIndex()).find((x) => x.id === w.id)?.vgOffen || 0;
+    else if (['geplant', ''].includes(norm(w.status))) { try { await window.Angebot?._intern.preisliste(); vgOffen = vergabeGewerke(w, list).filter((e) => vgStand(e.v) !== 'vergeben').length; } catch (e) { console.warn('Vergabe', e); } } // v152
     if (norm(w.status) === 'geplant') { try { await AngebotDaten.liste(w); subOffen = subOffenIds(w).length; } catch (e) { console.warn('Sub offen', e); } } // v148
     const idx = (await projectIndex()).filter((x) => x.id !== w.id);
     idx.unshift({ id: w.id, kind: 'wohnung', nr: w.nr || '', titel: w.titel || '', status: w.status || '', baustart: w.baustart || '', versendetAm: w.versendetAm || '', nachfTage: norm(w.status) === 'angebot' ? nachfassTage(w) : '', verfasser: vf, verfasserId: teamIdVon(vf), ...nachfassIndex(w), absage: w.absage?.grund || '', subOffen, vgOffen, ua: uaOffen(w) ? 1 : 0, erinOffen: (window.Vorbereiten?.erinOffen(w) || []).length, einsatz: bpIndex(w), kundeId: w.kundeId || '', objektId: w.objektId || '', customer: w.customer, address: w.address, room: list.length ? summary(list) : 'noch kein Raum', rooms: list.length, fort: window.Fortschritt?.kurz(w) || null, created: w.created, updated: w.updated, thumb: list.find((r) => r?.thumb)?.thumb || '' });
@@ -192,6 +194,7 @@ window.Projekt = (() => {
     }
   }
   async function oeffnen(id, opt = {}) {
+    AngebotDaten.fokus?.(null); // v160
     schrittWahl.delete(id);
     if (opt.pc) pcWahl.set(id, opt.pc); // am PC: 'vorort' (Vor-Ort-Aufnahme) oder 'angebot'
     const w = await kvGet(key(id));
@@ -248,6 +251,7 @@ window.Projekt = (() => {
 
   // ---------- Ansicht: Projekt ----------
   async function view() {
+    AngebotDaten.fokus?.(null); state.angebotZurueck = null; // v160: Nachtrag als Angebot nicht mehr in Bearbeitung
     const w = state.wohnung;
     if (!w) return viewProjekt();
     const list = await raeume(w);
@@ -274,6 +278,7 @@ window.Projekt = (() => {
     if ($('#wKosten')) window.Finanzen?.projektAbschnitt($('#wKosten'), w);
     if ($('#wRech')) window.Rechnung?.projektAbschnitt($('#wRech'), w, $('#wNt') || phase(w) !== 'angebot' ? 'rechnungen' : '');
     if ($('#wNt')) window.Rechnung?.projektAbschnitt($('#wNt'), w, 'nachtraege');
+    if (window.Nachtrag && $('#wNtZus')) Nachtrag.hinweis($('#wNtZus'), w).catch((e) => console.warn('Nachtrag', e)); // v160: Zusage fehlt
     if ($('#wStd')) window.Tagebuch?.stundenKarte($('#wStd'), w, list).catch((e) => console.warn('Stunden', e)); // v156: abrechenbare Stunden aus dem Bautagebuch
     if ($('#wHinweis')) $('#wHinweis').oninput = debounce(async (e) => { w.hinweise = e.target.value.trim(); await save(w); }, 500);
     // „Jetzt dran“: führt zum richtigen Reiter und zur richtigen Stelle
@@ -557,7 +562,7 @@ window.Projekt = (() => {
       $('#wDel').onclick = async () => {
         if (!(await loeschenFragen(w, list))) return;
         for (const id of w.rooms) { await kvDel('project:' + id); rooms.delete(id); }
-        for (const id of w.angebote || []) await kvDel('angebot:' + id);
+        for (const id of [...(w.angebote || []), ...(w.nachtragAngebote || [])]) await kvDel('angebot:' + id);
         await kvDel(key(w.id));
         await kvSet('projectIndex', (await projectIndex()).filter((x) => x.id !== w.id));
         state.wohnung = null; viewProjekt(); window.scrollTo(0, 0);
@@ -644,6 +649,7 @@ window.Projekt = (() => {
       </div>`;
     const uebersicht = `
       ${statusKarte(w)}
+      <div id="wNtZus"></div>
       <div id="wVorb"></div>
       <div id="wBsInfo"></div>
       <div id="wSubAbs"></div>
@@ -1599,12 +1605,13 @@ window.Projekt = (() => {
   async function kundeUnterschreibt(w, list) {
     const A = window.Angebot._intern, kd = w.kundeId ? Kunden.byId(w.kundeId) : null;
     await A.preisliste();
-    const fa = A.texteFuer(w).find((b) => b.fest === 'auftrag'), vzText = String(vorgabe('textVorzeitig') || '').trim(), mitVz = !!vzText && A.privatArt(kd);
+    const a0 = AngebotDaten.aktivSync(w), ntA = a0?.art === 'nachtrag'; // v160: Nachtrag als Angebot (Fokus)
+    const fa = A.texteFuer(w).find((b) => b.fest === 'auftrag'), vzText = String(vorgabe('textVorzeitig') || '').trim(), mitVz = !ntA && !!vzText && A.privatArt(kd);
     const brutto = window.Kalk ? Kalk.gesamt(w, list).brutto : 0, ort = String((kd && Kunden.ort?.(kd)) || '').match(/\b\d{5}\s+([^,]+)/)?.[1]?.trim() || '';
     const bg = document.createElement('div'); bg.className = 'sheet-bg ku-voll';
     bg.innerHTML = `<div class="sheet ku-sheet" role="dialog" aria-label="Auftragserteilung"><div class="sheet-h"><b>${esc(String(fa?.titel || '').trim() || 'Auftragserteilung')}</b><button class="icon-btn" data-zu aria-label="Schließen">${icon('x')}</button></div>
       <div class="ku-in"><p>${esc(String(fa?.text || '').replace(/\{\w+\}/g, '').trim())}</p>
-      <p class="ku-sum">Angebot Nr. ${esc(AngebotDaten.aktivSync(w) ? AngebotDaten.nr(AngebotDaten.aktivSync(w), w) : '')}${brutto ? ` · ${brutto.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € brutto` : ''}</p>
+      <p class="ku-sum">${ntA ? 'Nachtrag' : 'Angebot'} Nr. ${esc(AngebotDaten.aktivSync(w) ? AngebotDaten.nr(AngebotDaten.aktivSync(w), w) : '')}${brutto ? ` · ${brutto.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € brutto` : ''}</p>
       ${mitVz ? `<label class="ku-vz"><input type="checkbox" id="kuVz"> ${esc(vzText.replace(/\{\w+\}/g, ''))}</label>` : ''}
       <label>Ort, Datum</label><input type="text" id="kuOrt" value="${esc([ort, new Date().toLocaleDateString('de-DE')].filter(Boolean).join(', '))}">
       <label>Unterschrift Auftraggeber${kd ? ` (${esc(Kunden.name(kd))})` : ''}</label><canvas class="sig ku-sig" id="kuSig"></canvas>
@@ -1622,19 +1629,20 @@ window.Projekt = (() => {
     });
     if (!ergebnis) return;
     toast('Unterschriebenes Angebot wird erstellt …', 10000);
-    const r = await angebotDateien(w, list, { final: true, unterschrift: ergebnis, datum: w.versendetAm || '' });
+    const r = await angebotDateien(w, list, { final: true, unterschrift: ergebnis, datum: (ntA ? a0.versendetAm : w.versendetAm) || '' });
     if (!r) return;
-    const name = r.ang.name.replace(/^Angebot_/, 'Angebot_unterschrieben_'), uri = r.ang.doc.output('datauristring');
+    const name = r.ang.name.replace(/^Angebot_/, ntA ? 'Nachtrag_unterschrieben_' : 'Angebot_unterschrieben_'), uri = r.ang.doc.output('datauristring');
     const dk = 'wdok:' + w.id + ':' + name.replace(/[^\wäöüÄÖÜß.-]+/g, '_');
-    await kvSet(dk, uri); await kvSet('auftrag:' + w.id, uri);
-    w.dokumente = [...(w.dokumente || []).filter((x) => x.key !== dk), { key: dk, name, t: Date.now(), art: 'angebot-unterschrieben' }];
-    w.auftrag = { name, typ: 'application/pdf', t: Date.now() };
+    await kvSet(dk, uri); if (!ntA) await kvSet('auftrag:' + w.id, uri);
+    w.dokumente = [...(w.dokumente || []).filter((x) => x.key !== dk), { key: dk, name, t: Date.now(), art: ntA ? 'nachtrag-unterschrieben' : 'angebot-unterschrieben' }];
+    if (!ntA) w.auftrag = { name, typ: 'application/pdf', t: Date.now() };
     if (ergebnis.vorzeitig) w.vorzeitig = { t: Date.now(), wer: window.Kalender?.wer?.() || '' };
     const a = AngebotDaten.aktivSync(w), f = a?.fassungen?.find((x) => x.buchstabe === a.buchstabe);
     if (f) { f.unterschrieben = { t: Date.now(), vorzeitig: ergebnis.vorzeitig, dokKey: dk }; await AngebotDaten.speichern(a); }
     await save(w);
     window.Buero?.ablage(w, name, r.ang.doc.output('blob'));
     $('#toast').hidden = true;
+    if (ntA) return true; // v160: Nachtrag, weiter in nachtrag.js
     if (zugesagt(w.status) && uaOffen0(w)) await unterschriftDa(w, list, 'ipad'); // v151: Zusage mündlich, jetzt unterschrieben
     await neuZeichnen(w);
     if (norm(w.status) === 'angebot') {
@@ -2300,7 +2308,7 @@ window.Projekt = (() => {
   const forget = (id) => rooms.delete(id);
   // ---------- Version 144: Zusage mit Nachweis, vorzeitiger Beginn, To-dos nach der Zusage ----------
   /** Gewähltes Angebot nach der Zusage (zugesagt, sonst das aktive). */
-  const gewaehlt = (w) => AngebotDaten.listeSync(w).find((a) => a.status === 'zugesagt') || AngebotDaten.aktivSync(w);
+  const gewaehlt = (w) => AngebotDaten.listeSync(w).find((a) => a.status === 'zugesagt') || (AngebotDaten.aktivSync(w)?.art === 'nachtrag' ? AngebotDaten.listeSync(w)[0] || null : AngebotDaten.aktivSync(w));
   /** Hat der Kunde unterschrieben? Unterschriebenes Angebot abgelegt (w.auftrag) oder Unterschrift am iPad an der Fassung. */
   function zusageUnterschrieben(w) {
     if (w.auftrag) return true;
@@ -3511,7 +3519,7 @@ window.Projekt = (() => {
     return w2;
   }
 
-  return { vergabeGewerke, vergabeStand: vgStand, vergabePreis: vgPreis, subBeteiligt, unterschriftOffen: uaOffen, unterschriftAblegen, abTodoNachVergabe, bindungVon, kalkUnsicher, zusageMuendlich, listeHinweise, absageFragen, absageWiedervorlage, absageAbw, alsVorlageKopieren, plusMonate, automatik, anlegen, angebotVersendet, gesperrt, gesperrtFrage, angebotKopieren, dateiZeigen, nachfassen, nachfassTage, nachfassFaellig, nachfassUeber, nachfassStaffel, nachfassFuerMich, nachfassStand, nachfassVorschlag, nachgefasst, nachfassNachricht, nachfassEmpfaenger, subAbsageListe, verfasserVon, teamIdVon, zusageUnterschrieben, zusageTodos, nachweisText, ansprechName, ansprechIds, projektWer, einplanTodosWer, EINPLAN_ARTEN, subAuftragListe, subLeistungen, subAuftragPdf, frei48b, subGelb, subOffenIds, bsEmpfaenger, bpKalender, bpEnde, bpEinsatzSatz, vzHinweis, seitTagen, STATUS, ANGEBOT, ALLE, PHASEN, phase, farbe, pill, norm, zugesagt, statusName, statusKurz, raumAngebot, angebotMerken, forget, neu, neuDirekt, neuFuer, kundeUebernehmen, oeffnen, view, mappeView, moodboardView, migrate, raum, raeume, raumGespeichert, raumEntfernt, save, wahl, PKG_IDS, _intern: { saZeitleiste, gesamtDoc, kundeUnterschreibt, wegFragen, wegText, versandStand, versandPruefen, sendenMitMappe, alsVersendet, angebotSpeichern, titel, addRoom, raumAusScan, raumAnlegen, reiterSetzen, auftragsbestaetigung } };
+  return { vergabeGewerke, vergabeStand: vgStand, vergabePreis: vgPreis, subBeteiligt, unterschriftOffen: uaOffen, unterschriftAblegen, abTodoNachVergabe, bindungVon, kalkUnsicher, zusageMuendlich, listeHinweise, absageFragen, absageWiedervorlage, absageAbw, alsVorlageKopieren, plusMonate, automatik, anlegen, angebotVersendet, gesperrt, gesperrtFrage, angebotKopieren, dateiZeigen, nachfassen, nachfassTage, nachfassFaellig, nachfassUeber, nachfassStaffel, nachfassFuerMich, nachfassStand, nachfassVorschlag, nachgefasst, nachfassNachricht, nachfassEmpfaenger, subAbsageListe, verfasserVon, teamIdVon, zusageUnterschrieben, zusageTodos, nachweisText, ansprechName, ansprechIds, projektWer, einplanTodosWer, EINPLAN_ARTEN, subAuftragListe, subLeistungen, subAuftragPdf, frei48b, subGelb, subOffenIds, bsEmpfaenger, bpKalender, bpEnde, bpEinsatzSatz, vzHinweis, seitTagen, STATUS, ANGEBOT, ALLE, PHASEN, phase, farbe, pill, norm, zugesagt, statusName, statusKurz, raumAngebot, angebotMerken, forget, neu, neuDirekt, neuFuer, kundeUebernehmen, oeffnen, view, mappeView, moodboardView, migrate, raum, raeume, raumGespeichert, raumEntfernt, save, wahl, PKG_IDS, _intern: { angebotDateien, nachweisHolen, nachweisAblegen, datumFrage, saZeitleiste, gesamtDoc, kundeUnterschreibt, wegFragen, wegText, versandStand, versandPruefen, sendenMitMappe, alsVersendet, angebotSpeichern, titel, addRoom, raumAusScan, raumAnlegen, reiterSetzen, auftragsbestaetigung } };
 })();
 // Ältere Aufrufe (PR „Wohnungen“) laufen weiter
 window.Wohnung = { neu: () => Projekt.neu(), oeffnen: (id) => Projekt.oeffnen(id), view: () => Projekt.view(), raumGespeichert: (p) => Projekt.raumGespeichert(p), raumEntfernt: (p) => Projekt.raumEntfernt(p) };

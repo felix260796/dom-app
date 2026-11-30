@@ -70,10 +70,26 @@ window.Rechnung = (() => {
     const nl = window.Kalk && summeZ > 0 ? Kalk.nachlassVon(ang, summeZ) : 0;
     if (nl) { lohn = lohn * (summeZ - nl) / summeZ; zeilen.push({ raum: '', text: Kalk.nachlassText(ang), menge: 1, einheit: 'pauschal', ep: -nl, gp: -nl, gewerk: 'Nachlass', nachlass: true }); }
     const nachtraege = (w.nachtraege || []).map((n) => ({ ...n, gp: r2(n.menge * n.ep) }));
+    // v160 (C2): zugesagte Nachträge als Angebot auf dieselbe Rechnung, je Nachtrag ein Abschnitt „Nachtrag n (1001-01-N1A)“
+    const NA = window.AngebotDaten?.nachtraege ? (await AngebotDaten.nachtraege(w)).filter((x) => x.status === 'zugesagt') : [];
+    if (NA.length) for (const n of nachtraege) n.gruppe = 'Nachträge';
+    for (const na of NA) {
+      const nrT = AngebotDaten.nr(na, w), gr = `Nachtrag ${na.nn || 1}${nrT ? ' (' + nrT + ')' : ''}`, rows = [];
+      for (const id of w.rooms || []) {
+        const b = na.inhalt?.bereiche?.[id];
+        if (!b?.positionen?.length) continue;
+        for (const z of A.summen(b.positionen, b.kalk).zeilen) if (z.zaehlt !== false) rows.push({ id: na.id + ':' + rows.length, na: na.id, gruppe: gr, text: z.it.text + (z.bem ? ' – ' + z.bem : ''), menge: z.menge, einheit: z.it.einheit, ep: z.ep, gp: z.gp, lohnBetrag: z.lohn || 0, gewerk: z.it.gewerk });
+      }
+      const s = r2(rows.reduce((x, z) => x + z.gp, 0)), nlN = window.Kalk && s > 0 ? Kalk.nachlassVon(na, s) : 0;
+      if (nlN) { for (const z of rows) z.lohnBetrag = z.lohnBetrag * (s - nlN) / s; rows.push({ id: na.id + ':nl', na: na.id, gruppe: gr, text: Kalk.nachlassText(na), menge: 1, einheit: 'pauschal', ep: -nlN, gp: -nlN, lohnBetrag: 0, nachlass: true }); }
+      nachtraege.push(...rows);
+    }
     const netto = r2(zeilen.reduce((s, z) => s + z.gp, 0) + nachtraege.reduce((s, n) => s + n.gp, 0));
     return { zeilen, nachtraege, netto, lohn: r2(lohn + nachtraege.reduce((s, n) => s + (n.lohnBetrag ?? (n.lohn ? n.gp : 0)), 0)) };
   }
 
+  /** v160: Anzahl der Nachträge (schnelle Nachträge einzeln, Nachträge als Angebot je Abschnitt). */
+  const ntZahl = (l) => (l || []).filter((n) => !n.na).length + new Set((l || []).filter((n) => n.na).map((n) => n.na)).size;
   // ---------- Stand der Abrechnung eines Projekts ----------
   const proz = (x) => (+x || 0).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' %';
   /** Was ist schon berechnet, was kommt als Nächstes (Abschlag nach Plan oder Schlussrechnung)? */
@@ -103,14 +119,16 @@ window.Rechnung = (() => {
     const re = fuerProjekt(w.id), st = stand(w, a, re);
     const rechHtml = `<div class="sec-h"><h2>Rechnungen</h2>${re.length ? `<span class="count">${re.length}</span>` : ''}</div>
       <div class="card">
-        <div class="kalk-z"><span>Auftragssumme netto${a.nachtraege.length ? ` (mit ${a.nachtraege.length} ${a.nachtraege.length === 1 ? 'Nachtrag' : 'Nachträgen'})` : ''}</span><b>${eur(a.netto)}</b></div>
+        <div class="kalk-z"><span>Auftragssumme netto${a.nachtraege.length ? ` (mit ${ntZahl(a.nachtraege)} ${ntZahl(a.nachtraege) === 1 ? 'Nachtrag' : 'Nachträgen'})` : ''}</span><b>${eur(a.netto)}</b></div>
         <div class="kalk-z"><span>Schon berechnet netto</span><b>${eur(st.berechnet)}${a.netto ? ` · ${proz((st.berechnet / a.netto) * 100)}` : ''}</b></div>
         ${st.offen ? `<div class="kalk-z"><span>Kunde zahlt noch</span><b style="color:#d2691e">${eur(st.offen)}</b></div>` : ''}
       </div>
       <div class="plist">${re.map(zeile).join('')}</div>
       ${st.schluss ? '' : `<button class="btn block" id="rNeuP" style="margin-top:8px">${icon('plus')} Rechnung schreiben</button>
         <p class="hint center">${esc(st.vorschlag)}</p>`}`;
-    const ntHtml = `<div class="sec-h" style="margin-top:18px"><h2>Nachträge</h2>${w.nachtraege?.length ? `<span class="count">${w.nachtraege.length}</span>` : ''}</div>
+    const ntAnz = (w.nachtraege?.length || 0) + (w.nachtragAngebote?.length || 0);
+    const ntHtml = `<div class="sec-h" style="margin-top:18px"><h2>Nachträge</h2>${ntAnz ? `<span class="count">${ntAnz}</span>` : ''}</div>
+      ${window.Nachtrag ? '<div id="wNtA"></div>' : ''}
       <div class="plist">${(w.nachtraege || []).map((n) => `<button class="pcard" data-nt="${n.id}"><span class="pc-ph">${icon('plus')}</span>
         <span class="pc-t"><b>${esc(n.text || 'Nachtrag')}</b><span class="muted">${esc(String(n.menge).replace('.', ','))} ${esc(n.einheit)} × ${eur(n.ep)}${n.datum ? ' · ' + tag(n.datum) : ''}</span><span class="ang-sum">${eur(r2(n.menge * n.ep))} netto</span></span>${icon('chevron', 'pc-chev')}</button>`).join('')}</div>
       ${st.schluss ? '<p class="hint">Die Schlussrechnung ist geschrieben. Weitere Nachträge gehen über eine neue Rechnung.</p>' : `<button class="add-room" id="rNt" style="width:100%;margin-top:8px">${icon('plus')} Nachtrag (Zusatzleistung)</button>
@@ -120,6 +138,7 @@ window.Rechnung = (() => {
     if ($('#rNeuP', el)) $('#rNeuP', el).onclick = () => neu(w, zurueck);
     if ($('#rNt', el)) $('#rNt', el).onclick = () => nachtrag(w, null, zurueck);
     $$('[data-nt]', el).forEach((b) => (b.onclick = () => nachtrag(w, w.nachtraege.find((n) => n.id === b.dataset.nt), zurueck)));
+    if (window.Nachtrag && $('#wNtA', el)) Nachtrag.abschnitt($('#wNtA', el), w).catch((e) => console.warn('Nachtrag', e)); // v160
     $$('[data-rech]', el).forEach((b) => (b.onclick = () => detail(alle.get(b.dataset.rech), zurueck)));
   }
   const standVon = (r) => (r.art === 'storno' ? ['Storno', '#8a8f98'] : r.storniert ? ['Storniert', '#8a8f98'] : r.bezahlt ? ['Bezahlt', '#1b5e3a']
@@ -344,7 +363,7 @@ window.Rechnung = (() => {
     if (art === 'schluss') {
       r.abzuege = st.abschl.map((x) => ({ nr: x.nr, datum: x.datum, netto: x.netto, brutto: brutto(x), bezahlt: !!x.bezahlt }));
       r.artName = r.abzuege.length ? 'Schlussrechnung' : 'Rechnung';
-      r.nachtraege = a.nachtraege.map(({ text, menge, einheit, ep, gp }) => ({ text, menge, einheit, ep, gp }));
+      r.nachtraege = a.nachtraege.map(({ text, menge, einheit, ep, gp, gruppe, na }) => ({ text, menge, einheit, ep, gp, ...(gruppe ? { gruppe } : {}), ...(na ? { na } : {}) }));
       if (o.eigen) { r.eigen = true; r.positionen = [{ raum: '', text: '', menge: 1, einheit: 'pauschal', ep: 0, gp: 0 }]; }
       else { r.positionen = a.zeilen.map(({ raum, text, menge, einheit, ep, gp }) => ({ raum, text, menge, einheit, ep, gp })); r.lohn = r2(a.lohn * 1.19); }
     }
@@ -394,14 +413,14 @@ window.Rechnung = (() => {
         ${art === 'schluss' && r.eigen ? `<div class="sec-h"><h2>Leistungen</h2></div>
           <div class="card kform" id="rPosBox">${r.positionen.map(posZeile).join('')}
             <button type="button" class="link-add" id="rPosNeu">${icon('plus')} Weitere Position</button></div>
-          ${r.nachtraege.length ? `<p class="hint">Dazu kommen ${r.nachtraege.length} ${r.nachtraege.length === 1 ? 'Nachtrag' : 'Nachträge'} aus dem Projekt (${eur(r.nachtraege.reduce((s, n) => s + n.gp, 0))} netto).</p>` : ''}` : ''}
+          ${r.nachtraege.length ? `<p class="hint">Dazu kommen ${ntZahl(r.nachtraege)} ${ntZahl(r.nachtraege) === 1 ? 'Nachtrag' : 'Nachträge'} aus dem Projekt (${eur(r.nachtraege.reduce((s, n) => s + n.gp, 0))} netto).</p>` : ''}` : ''}
         <div class="card kform">
           ${art === 'abschlag' ? `<div class="row">${a.netto ? `<div><label style="margin-top:0">Anteil vom Auftrag in %</label><input type="text" inputmode="decimal" id="rPro" value="${String(r.prozent).replace('.', ',')}"></div>` : ''}
             <div><label style="margin-top:0">Betrag netto</label><input type="text" inputmode="decimal" id="rNetto" value="${r.netto ? String(r.netto).replace('.', ',') : ''}" placeholder="0,00"></div></div>
             <p class="hint" id="rBr" style="margin:6px 0 0">Brutto ${eur(brutto(r))}</p>
             <p class="hint" id="rAbH" style="margin:6px 0 0">${hinweisAbschlag()}</p>`
           : `<div id="rSum">${r.eigen ? '' : `<div class="kalk-z"><span>Leistungen laut Angebot</span><b>${eur(a.zeilen.reduce((s, z) => s + z.gp, 0))}</b></div>
-            ${a.nachtraege.length ? `<div class="kalk-z"><span>Nachträge (${a.nachtraege.length})</span><b>${eur(a.nachtraege.reduce((s, n) => s + n.gp, 0))}</b></div>` : ''}`}${summenHtml()}</div>`}
+            ${a.nachtraege.length ? `<div class="kalk-z"><span>Nachträge (${ntZahl(a.nachtraege)})</span><b>${eur(a.nachtraege.reduce((s, n) => s + n.gp, 0))}</b></div>` : ''}`}${summenHtml()}</div>`}
           <label>Bezeichnung</label><input type="text" id="rTitel" value="${esc(r.titel)}">
           <label>Leistungszeitraum</label><input type="text" id="rZeit" value="${esc(r.zeitraum)}" placeholder="z. B. 12.01.2027 bis 06.02.2027">
           <div class="row"><div><label>Rechnungsdatum</label><input type="date" id="rDatum" value="${r.datum}"></div>
@@ -699,9 +718,11 @@ window.Rechnung = (() => {
           if (raeume.length > 1) { await platz(12, tabKopf); doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...BRASS); t(rn || 'Allgemein', C.txt, y + 1); doc.setFont('helvetica', 'normal'); doc.setTextColor(30); y += 6; }
           for (const z of r.positionen.filter((x) => x.raum === rn)) await zeilenDruck(z);
         }
-        if (r.nachtraege?.length) {
-          await platz(12, tabKopf); doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...BRASS); t('Nachträge', C.txt, y + 1); doc.setFont('helvetica', 'normal'); doc.setTextColor(30); y += 6;
-          for (const z of r.nachtraege) await zeilenDruck(z);
+        if (r.nachtraege?.length) { // v160: je Abschnitt eine Überschrift (Nachträge, Nachtrag 1 (…), Nachtrag 2 (…))
+          for (const g of [...new Set(r.nachtraege.map((z) => z.gruppe || 'Nachträge'))]) {
+            await platz(12, tabKopf); doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...BRASS); t(g, C.txt, y + 1); doc.setFont('helvetica', 'normal'); doc.setTextColor(30); y += 6;
+            for (const z of r.nachtraege.filter((x) => (x.gruppe || 'Nachträge') === g)) await zeilenDruck(z);
+          }
         }
       } else if (r.art === 'storno') {
         tabKopf(); doc.setFontSize(9);

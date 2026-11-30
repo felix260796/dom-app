@@ -411,3 +411,7 @@ html.buero .bp-spur { --min: 18px; }
 /* v154: Baustellen am PC */
 html.buero .ltab tr.gelb td:first-child { box-shadow: inset 3px 0 0 #d9a12b; }
 html.buero .rg-seite { max-width: 920px; }
+
+/* ---------- Nachtrag als Angebot (v160): Knöpfe in einer Zeile ---------- */
+html.buero .nt-akt { flex-direction: row; flex-wrap: wrap; align-items: center; }
+html.buero .nt-akt .btn.block { width: auto; }

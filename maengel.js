@@ -361,6 +361,7 @@ window.Maengel = (() => {
     const render = async () => {
       const th = await thumbs(w);
       const nt = a.nachtragId ? (w.nachtraege || []).find((n) => n.id === a.nachtragId) : null;
+      const ntA = a.nachtragId && !nt && window.AngebotDaten?.nachtraege ? (await AngebotDaten.nachtraege(w)).find((n) => n.id === a.nachtragId) : null; // v160
       header('Änderungswunsch', w.titel || '', { label: 'Zurück', fn: fertig });
       main().innerHTML = `<div class="card kform">
           <label style="margin-top:0">Was wünscht der Kunde?</label>
@@ -371,9 +372,11 @@ window.Maengel = (() => {
           ${neu ? '' : `<label>Stand</label><div class="seg2 full">${STATUS_AE.map(([v, n, c]) => `<button type="button" data-aest="${v}" class="${a.status === v ? 'on' : ''}" style="--c:${c}">${n}</button>`).join('')}</div>`}
           <label class="chk"><input type="checkbox" id="aeAnspr" ${a.ansprechen ? 'checked' : ''}> Beim nächsten Mal ansprechen</label>
           ${nt ? `<p class="hint" style="margin:6px 0 0">Nachtrag: ${esc(nt.text || 'Nachtrag')}</p>` : ''}
+          ${ntA ? `<button type="button" class="notice plain" id="aeNtOff" style="margin-top:8px">${icon('file')}<span><b>Nachtrag ${esc(AngebotDaten.nr(ntA, w))}</b> · ${esc(window.Nachtrag?.fehltText?.(ntA) || AngebotDaten.STAND[ntA.status] || '')}</span>${icon('chevron')}</button>` : ''}
           ${neu ? `<p class="hint" style="margin:6px 0 0">Beim Speichern legt DOM ein To-do „Nachtrag anbieten“ für den Ansprechpartner im Projekt an.</p>` : ''}
         </div>
         <button class="btn big block" id="aeOk">${icon('check')} Speichern</button>
+        ${!neu && !a.nachtragId && window.Nachtrag ? `<button class="btn secondary block" id="aeNtA" style="margin-top:8px">${icon('file')} Nachtrag als Angebot</button>` : ''}
         ${!neu && !a.nachtragId && window.Rechnung?.nachtrag ? `<button class="btn secondary block" id="aeNt" style="margin-top:8px">${icon('plus')} Schnellen Nachtrag schreiben</button>` : ''}
         ${neu ? '' : `<button class="link-danger" id="aeDel">${icon('trash')} Änderungswunsch löschen</button>`}`;
       const lesen = () => { a.text = $('#aeText').value.trim(); a.bereichId = $('#aeBer').value; a.ansprechen = $('#aeAnspr').checked; };
@@ -389,6 +392,14 @@ window.Maengel = (() => {
       $$('[data-aefweg]').forEach((b) => (b.onclick = async () => { lesen(); a.fotos.splice(+b.dataset.aefweg, 1); await render(); }));
       $$('[data-aest]').forEach((b) => (b.onclick = () => { a.status = b.dataset.aest; $$('[data-aest]').forEach((x) => x.classList.toggle('on', x === b)); }));
       $('#aeOk').onclick = async () => { if (await sichern()) { toast(neu ? 'Gespeichert. To-do „Nachtrag anbieten“ angelegt.' : 'Gespeichert', neu ? 3500 : undefined); fertig(); } };
+      if ($('#aeNtA')) $('#aeNtA').onclick = async () => { // v160: Nachtrag als Angebot aus dem Änderungswunsch
+        if (!(await sichern())) return;
+        const na = await Nachtrag.neu(w, { titel: a.text, aenderungId: a.id });
+        await aenderungStatus(w, a.id, 'nachtrag', na.id); await Projekt.save(w);
+        toast('Nachtrag angelegt und beim Änderungswunsch vermerkt');
+        Nachtrag.view(w.id, na.id);
+      };
+      if ($('#aeNtOff')) $('#aeNtOff').onclick = () => Nachtrag.view(w.id, a.nachtragId);
       if ($('#aeNt')) $('#aeNt').onclick = async () => {
         if (!(await sichern())) return;
         const vorher = new Set((w.nachtraege || []).map((n) => n.id));

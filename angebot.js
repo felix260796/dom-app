@@ -737,7 +737,8 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
     init(p);
     // Zurück führt immer dorthin, woher man kam: aus dem Angebotsablauf zurück dorthin, sonst in den Raum
     const ausProjekt = state.angebotAusProjekt && state.wohnung;
-    const zurueck = () => { if (ausProjekt) { state.angebotAusProjekt = false; state.project = null; return Projekt.view(); } viewProjekt(); };
+    const zurueck = () => { if (state.angebotZurueck) { const f = state.angebotZurueck; state.angebotZurueck = null; state.angebotAusProjekt = false; state.project = null; return f(); } // v160: aus dem Nachtrag
+      if (ausProjekt) { state.angebotAusProjekt = false; state.project = null; return Projekt.view(); } viewProjekt(); };
     header(`Angebot ${p.room || ''}`.trim(), p.customer || '', { label: 'Zurück', fn: zurueck });
     main().innerHTML = `
       <div class="seg">${[['angebot', 'Positionen'], ['aufmass', 'Maße'], ['material', 'Material']].map(([k, l]) => `<button data-atab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -1164,7 +1165,7 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
     if ($('#aDar')) $('#aDar').onchange = async (e) => { if (e.target.value) A.darstellung = e.target.value; else delete A.darstellung; await saveProject(p); };
     $$('[data-utdar]', body).forEach((el) => (el.onchange = async () => { A.darstellungGewerk ??= {}; if (el.value) A.darstellungGewerk[el.dataset.utdar] = el.value; else delete A.darstellungGewerk[el.dataset.utdar]; if (!Object.keys(A.darstellungGewerk).length) delete A.darstellungGewerk; await saveProject(p); }));
     $$('[data-utp]', body).forEach((b) => (b.onclick = async () => { if (await posDetails(A.positionen[+b.dataset.utp])) { A.geaendert = true; neu(); } }));
-    if ($('#aFertig')) $('#aFertig').onclick = async () => { await saveProject(p); state.angebotAusProjekt = false; state.project = null; Projekt.view(); window.scrollTo(0, 0); };
+    if ($('#aFertig')) $('#aFertig').onclick = async () => { await saveProject(p); state.angebotAusProjekt = false; state.project = null; if (state.angebotZurueck) { const f = state.angebotZurueck; state.angebotZurueck = null; return f(); } Projekt.view(); window.scrollTo(0, 0); };
     if ($('#aPdf')) $('#aPdf').onclick = async () => { if (!summen(A.positionen, A.kalk).zeilen.length) return toast('Bitte zuerst Mengen eintragen.');
       const W0 = p.wohnungId && (state.wohnung?.id === p.wohnungId ? state.wohnung : await kvGet('wohnung:' + p.wohnungId));
       if (W0 && window.Projekt?._intern?.versandPruefen && !(await Projekt._intern.versandPruefen(W0, [p]))) return; teilePdf(p).catch((e) => toast('PDF-Fehler: ' + e.message, 5000)); };
@@ -1271,17 +1272,21 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
     const bauvorhaben = p.address && post && !adr.join(', ').toLowerCase().includes(Kunden.einzeilig(p.address).toLowerCase()) ? Kunden.einzeilig(p.address) : '';
     adr.forEach((l, i) => t(l, M, 55 + i * 5));
     doc.setFontSize(9);
-    const meta = [[ab ? 'Zu Angebot Nr.' : 'Angebot Nr.', nrText], ...(kd?.nr ? [['Kunden-Nr.', kd.nr]] : []), ...(p.projektNr ? [['Projekt-Nr.', p.projektNr]] : []), ['Datum', fmtDate(heute)], ...(ab ? [] : [['Gültig bis', fmtDate(gueltig)]]), ['Ansprechpartner', ansprVon(A)], ['Telefon', E.telefon], ['E-Mail', E.email]];
+    const meta = [[ab ? 'Zu Angebot Nr.' : ent?.art === 'nachtrag' ? 'Nachtrag Nr.' : 'Angebot Nr.', nrText], ...(kd?.nr ? [['Kunden-Nr.', kd.nr]] : []), ...(p.projektNr ? [['Projekt-Nr.', p.projektNr]] : []), ['Datum', fmtDate(heute)], ...(ab ? [] : [['Gültig bis', fmtDate(gueltig)]]), ['Ansprechpartner', ansprVon(A)], ['Telefon', E.telefon], ['E-Mail', E.email]];
     // Projekt des Angebots (Texte, Betreff = Projektname)
     const WA = p.wohnungId && (state.wohnung?.id === p.wohnungId ? state.wohnung : await kvGet('wohnung:' + p.wohnungId));
     let my = 52;
     for (const [k, v] of meta) { doc.setTextColor(120); t(k, 128, my); doc.setTextColor(30); const lines = doc.splitTextToSize(String(v), R - 158); t(lines, 158, my); my += 4.6 * lines.length; }
     y = Math.max(92, my + 8);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(...NAVY);
-    const titel = doc.splitTextToSize((ab ? 'Auftragsbestätigung: ' : 'Angebot: ') + (String(WA?.titel || '').trim() || A.titel || titelDefault(p, pk)), R - M); t(titel, M, y); y += 6 * titel.length + 3;
+    const ntT = !ab && ent?.art === 'nachtrag'; // v160: Nachtrag als Angebot
+    const titel = doc.splitTextToSize((ab ? 'Auftragsbestätigung: ' : ntT ? 'Nachtrag: ' : 'Angebot: ') + ((ntT && String(ent.titel || '').trim()) || String(WA?.titel || '').trim() || A.titel || titelDefault(p, pk)), R - M); t(titel, M, y); y += 6 * titel.length + 3;
     if (bauvorhaben) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(110); t('Bauvorhaben: ' + bauvorhaben, M, y - 1); y += 5; }
     // Runde 15 (A3): neue Fassung „Ersetzt Angebot … vom …“, Alternative „Alternative zu Angebot …“
-    const bezug = ab || !ent ? '' : ent.ersetzt?.nr ? (() => { const f = (ent.fassungen || []).find((x) => x.nr === ent.ersetzt.nr); const d = f?.gesendetAm ? new Date(f.gesendetAm + 'T12:00') : ent.ersetzt.t ? new Date(ent.ersetzt.t) : null; return `Ersetzt Angebot ${ent.ersetzt.nr}${d ? ' vom ' + fmtDate(d) : ''}`; })()
+    const ntBezug = ntT ? (() => { const z = window.AngebotDaten.listeSync(WA).find((x) => x.id === ent.zuId); if (!z) return 'Nachtrag zum Auftrag';
+      const f = (z.fassungen || []).find((x) => x.buchstabe === z.buchstabe), gd = f?.gesendetAm || z.versendetAm;
+      return `Nachtrag zu Angebot ${window.AngebotDaten.nr(z, WA)}${gd ? ' vom ' + fmtDate(new Date(String(gd).slice(0, 10) + 'T12:00')) : ''}${ent.ersetzt?.nr ? ` (ersetzt Nachtrag ${ent.ersetzt.nr})` : ''}`; })() : '';
+    const bezug = ntBezug ? ntBezug : ab || !ent ? '' : ent.ersetzt?.nr ? (() => { const f = (ent.fassungen || []).find((x) => x.nr === ent.ersetzt.nr); const d = f?.gesendetAm ? new Date(f.gesendetAm + 'T12:00') : ent.ersetzt.t ? new Date(ent.ersetzt.t) : null; return `Ersetzt Angebot ${ent.ersetzt.nr}${d ? ' vom ' + fmtDate(d) : ''}`; })()
       : ent.art === 'alternative' && ent.zuId ? (() => { const z = window.AngebotDaten.listeSync(WA).find((x) => x.id === ent.zuId); return z ? `Alternative zu Angebot ${window.AngebotDaten.nr(z, WA)}` : ''; })() : '';
     if (bezug) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(110); t(bezug, M, y - 1); y += 5; }
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(30);

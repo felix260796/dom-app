@@ -552,3 +552,14 @@ details.bs .tot span:last-child { color: var(--muted); }
 .bf-wert b { color: var(--text); }
 .bf-wg { display: grid; grid-template-columns: minmax(90px, 1fr) 2fr auto; gap: 8px; align-items: center; margin-top: 6px; }
 .bf-wg span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Nachtrag als Angebot (v160) ---------- */
+.nt-st { display: inline-block; font-size: 12px; font-weight: 600; color: var(--c, #8a8f98); }
+.nt-fehlt { display: block; font-size: 12px; color: #b7791f; margin-top: 2px; }
+.nt-kopf { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+.nt-hin { margin-top: 10px; }
+.nt-ber { padding: 6px 0; border-bottom: 1px solid var(--line, #e6e8ec); }
+.nt-ber:last-child { border-bottom: 0; }
+.nt-ber > b { display: block; margin-bottom: 4px; }
+.nt-akt { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.nt-akt .link-danger { align-self: flex-start; }
