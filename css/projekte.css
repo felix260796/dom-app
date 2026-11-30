@@ -507,3 +507,17 @@ details.bs .tot span:last-child { color: var(--muted); }
 .an-z { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .an-z > span { display: flex; flex-direction: column; min-width: 0; }
 .an-z small { color: var(--muted); font-size: 12px; }
+
+/* ---------- v156: Bautagebuch, Stunden ---------- */
+.tb-anw { border: 1px solid var(--line, #e3e6ea); border-radius: 10px; padding: 8px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; }
+.tb-anw1 { display: flex; gap: 6px; align-items: center; }
+.tb-anw1 select { flex: 1; min-width: 0; }
+.tb-anw2 { display: flex; flex-wrap: wrap; gap: 8px; }
+.tb-anw2 label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); margin: 0; flex: 1 1 90px; min-width: 0; }
+.tb-anw2 label.tb-pos { flex: 2 1 160px; }
+.tb-anw2 input, .tb-anw2 select { min-width: 0; }
+.tb-std { display: flex; flex-direction: column; gap: 8px; }
+.tb-stdz { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.tb-stdz > span { display: flex; flex-direction: column; min-width: 0; }
+.tb-stdz small { color: var(--muted); font-size: 12px; }
+.tb-stdw { text-align: right; }

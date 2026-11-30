@@ -274,6 +274,7 @@ window.Projekt = (() => {
     if ($('#wKosten')) window.Finanzen?.projektAbschnitt($('#wKosten'), w);
     if ($('#wRech')) window.Rechnung?.projektAbschnitt($('#wRech'), w, $('#wNt') || phase(w) !== 'angebot' ? 'rechnungen' : '');
     if ($('#wNt')) window.Rechnung?.projektAbschnitt($('#wNt'), w, 'nachtraege');
+    if ($('#wStd')) window.Tagebuch?.stundenKarte($('#wStd'), w, list).catch((e) => console.warn('Stunden', e)); // v156: abrechenbare Stunden aus dem Bautagebuch
     if ($('#wHinweis')) $('#wHinweis').oninput = debounce(async (e) => { w.hinweise = e.target.value.trim(); await save(w); }, 500);
     // „Jetzt dran“: führt zum richtigen Reiter und zur richtigen Stelle
     $$('[data-jetzt]').forEach((b) => (b.onclick = () => jetztGehen(w, b.dataset.jetzt)));
@@ -299,6 +300,7 @@ window.Projekt = (() => {
       Maengel.ansprechenAbschnitt($('#wAnsprechen'), w, list, async () => { const y = window.scrollY; await view(); window.scrollTo(0, y); });
       Maengel.abschnitt($('#wMaengel'), w, list, zurueckBs).catch((e) => console.warn('Mängel', e));
       Maengel.aenderungenAbschnitt($('#wAend'), w, list, zurueckBs).catch((e) => console.warn('Änderungswünsche', e));
+      if (window.Tagebuch && $('#wTb')) Tagebuch.abschnitt($('#wTb'), w, list, zurueckBs).catch((e) => console.warn('Bautagebuch', e)); // v156
       if ($('#wBsFoto')) $('#wBsFoto').onclick = async () => { const ids = await Maengel.fotosHolen(w, list, { ordner: 'ordnerFotos' }); if (ids.length) { const y = window.scrollY; await view(); window.scrollTo(0, y); } };
     }
     if (k && $('#wTermine')) window.Kalender?.abschnitt($('#wTermine'), { kundeId: k.id, objektId: w.objektId, projektId: w.id, zurueck: () => view() });
@@ -684,7 +686,7 @@ window.Projekt = (() => {
       <div class="sec-h" style="margin-top:18px"><h2>Abnahme</h2></div>
       <div id="wAbn"></div>
       <div id="wSterne"></div>`;
-    const geld = `<div id="wRech"></div>${zahlplanKarte(w)}<div id="wKosten"></div>`;
+    const geld = `<div id="wRech"></div><div id="wStd"></div>${zahlplanKarte(w)}<div id="wKosten"></div>`;
     return `${kopf}
       ${tab === 'uebersicht' ? uebersicht : tab === 'baustelle' ? baustelle : geld}
       ${k ? `<button id="wBilder" hidden></button>` : ''}

@@ -327,6 +327,8 @@ const Angebot = (() => {
     for (const b of d.bilder) if (ids.includes(b.id)) out.set(b.id, b.thumb);
     return out;
   }
+  /** v156: Position wird nach Aufwand abgerechnet (Stunden aus dem Bautagebuch, tagebuch.js). */
+  const stdAuto = (x) => x.stunden === true || (x.stunden !== false && pos(x.nr)?.gewerk === 'Stundenlohn');
   function posDetails(x, titel = '') {
     return new Promise(async (res) => {
       const bilder = (x.bilder || []).map((b) => ({ ...b })), th = await bildThumbs(bilder.map((b) => b.id));
@@ -342,6 +344,7 @@ const Angebot = (() => {
         <label>Untertitel (Gewerk)</label>
         <select id="pdGewerk"><option value="">automatisch: ${esc(untertitelName(gAuto))}</option>${gewerkListe([x.gewerk]).map((g) => `<option value="${esc(g)}" ${x.gewerk === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}<option value="__neu">Eigener Untertitel …</option></select>
         <input type="text" id="pdGewerkNeu" placeholder="Name des Untertitels, z. B. Trockenbau" hidden autocomplete="off">
+        <label class="chk"><input type="checkbox" id="pdStd" ${stdAuto(x) ? 'checked' : ''}> Stundenlohn nach Aufwand (Stunden aus dem Bautagebuch)</label>
         <label>Langtext (steht im Angebot unter der Leistung)</label>
         <textarea id="pdLang" data-frei rows="4" placeholder="Genaue Beschreibung, z. B. Fabrikat, Ausführung">${esc(x.lang || '')}</textarea>
         <label>Lohnanteil in % (für § 35a)</label>
@@ -356,7 +359,10 @@ const Angebot = (() => {
         const lohn = $('#pdLohn', bg).value.trim().replace('%', '').trim();
         const gw0 = $('#pdGewerk', bg).value, gw = (gw0 === '__neu' ? $('#pdGewerkNeu', bg).value : gw0).trim();
         const bNeu = JSON.stringify(bilder) !== JSON.stringify(x.bilder || []);
-        const neu = bNeu || art !== (x.art || '') || lang !== (x.lang || '') || notiz !== (x.notiz || '') || lohn !== String(x.lohnP ?? '') || gw !== (x.gewerk || '');
+        // v156: Stundenlohn nach Aufwand (x.stunden), Preisliste-Gewerk „Stundenlohn“ gilt ohne Angabe als ja
+        const std = $('#pdStd', bg).checked, stdVorher = stdAuto(x), stdStd = pos(x.nr)?.gewerk === 'Stundenlohn';
+        if (std !== stdVorher) { if (std === stdStd) delete x.stunden; else x.stunden = std; if (std && x.frei && !x.frei.einheit) x.frei.einheit = 'Std.'; }
+        const neu = bNeu || std !== stdVorher || art !== (x.art || '') || lang !== (x.lang || '') || notiz !== (x.notiz || '') || lohn !== String(x.lohnP ?? '') || gw !== (x.gewerk || '');
         if (gw) x.gewerk = gw; else delete x.gewerk;
         if (bilder.length) x.bilder = bilder; else delete x.bilder;
         if (lohn !== '' && Number.isFinite(parseFloat(lohn.replace(',', '.')))) x.lohnP = lohn; else delete x.lohnP;

@@ -120,7 +120,7 @@ window.Maengel = (() => {
     const out = [];
     for (const m of liste(w)) if (m.ansprechen && !m.erledigt) out.push({ art: 'mangel', id: m.id, text: m.text, t: m.t, bereichId: m.bereichId });
     for (const a of aenderungen(w)) if (a.ansprechen && a.status !== 'erledigt') out.push({ art: 'aenderung', id: a.id, text: a.text, t: a.t, bereichId: a.bereichId });
-    for (const e of Array.isArray(w?.tagebuch) ? w.tagebuch : []) if (e?.ansprechen) out.push({ art: 'tagebuch', id: e.id, text: [e.probleme, e.text].filter(Boolean).join(' · '), t: e.t, bereichId: '' , datum: e.datum });
+    for (const e of Array.isArray(w?.tagebuch) ? w.tagebuch : []) if (e?.ansprechen) out.push({ art: 'tagebuch', id: e.id, text: [e.probleme, e.text].filter(Boolean).join(' · ').replace(/\n+/g, '; '), t: e.t, bereichId: '' , datum: e.datum });
     return out.sort((a, b) => a.t - b.t);
   }
   const ART_NAME = { mangel: 'Mangel', aenderung: 'Änderungswunsch', tagebuch: 'Tagebuch' };

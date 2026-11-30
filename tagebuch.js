@@ -21,6 +21,8 @@ window.Tagebuch = (() => {
   const zahl = (s) => { const n = parseFloat(String(s ?? '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
   const fmt = (n) => String(Math.round((+n || 0) * 100) / 100).replace('.', ',');
   const kurz = (s, n = 90) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  /** '8', '8:00', '8.00', '08:00 Uhr' → '08:00' (für input type=time), sonst ''. */
+  const hhmm = (s) => { const m = /(\d{1,2})(?:[:.](\d{2}))?/.exec(String(s || '')); if (!m || +m[1] > 23 || +(m[2] || 0) > 59) return ''; return `${String(m[1]).padStart(2, '0')}:${m[2] || '00'}`; };
   const zeit = (s) => { const m = /^(\d{1,2})[:.](\d{2})$/.exec(String(s || '').trim()); return m ? +m[1] * 60 + +m[2] : null; };
 
   // ---------- Daten ----------
@@ -148,7 +150,7 @@ window.Tagebuch = (() => {
   async function kiOrdnen(text) {
     const schema = { type: 'OBJECT', properties: { anwesend: { type: 'ARRAY', items: { type: 'OBJECT', properties: { name: { type: 'STRING' }, von: { type: 'STRING' }, bis: { type: 'STRING' }, stunden: { type: 'NUMBER' } }, required: ['name'] } }, text: { type: 'STRING' }, probleme: { type: 'STRING' } } };
     const j = JSON.parse(await geminiText([{ text: `${vorgabe('promptTagebuch')}\n\nTeam: ${team().map((p) => p.name).join(', ')}\nSubcontractors: ${(window.Partner?.liste() || []).map((p) => Partner.titel?.(p) || p.firma).filter(Boolean).slice(0, 60).join(', ')}\n\nDictation:\n${text}` }], true, { responseSchema: schema }));
-    return { anwesend: (j.anwesend || []).map((a) => normA({ ...personAus(a.name), von: a.von || '', bis: a.bis || '', stunden: a.stunden || '' })), text: String(j.text || '').trim(), probleme: String(j.probleme || '').trim() };
+    return { anwesend: (j.anwesend || []).map((a) => normA({ ...personAus(a.name), von: hhmm(a.von), bis: hhmm(a.bis), stunden: a.stunden || '' })), text: String(j.text || '').trim(), probleme: String(j.probleme || '').trim() };
   }
 
   async function bearbeiten(w, list, e0, fertig) {
