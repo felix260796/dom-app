@@ -292,6 +292,15 @@ window.Projekt = (() => {
       const y = window.scrollY; await view(); window.scrollTo(0, y);
     };
     if ($('#wFort')) window.Fortschritt?.abschnitt($('#wFort'), w, list, () => save(w));
+    // v155: Mängel, Änderungswünsche, „beim nächsten Mal ansprechen“, Leiste
+    if (window.Maengel && $('#wMaengel')) {
+      const zurueckBs = () => view();
+      Maengel.leisteBind();
+      Maengel.ansprechenAbschnitt($('#wAnsprechen'), w, list, async () => { const y = window.scrollY; await view(); window.scrollTo(0, y); });
+      Maengel.abschnitt($('#wMaengel'), w, list, zurueckBs).catch((e) => console.warn('Mängel', e));
+      Maengel.aenderungenAbschnitt($('#wAend'), w, list, zurueckBs).catch((e) => console.warn('Änderungswünsche', e));
+      if ($('#wBsFoto')) $('#wBsFoto').onclick = async () => { const ids = await Maengel.fotosHolen(w, list, { ordner: 'ordnerFotos' }); if (ids.length) { const y = window.scrollY; await view(); window.scrollTo(0, y); } };
+    }
     if (k && $('#wTermine')) window.Kalender?.abschnitt($('#wTermine'), { kundeId: k.id, objektId: w.objektId, projektId: w.id, zurueck: () => view() });
     const setzen = async (v, opt = {}) => {
       // Absage: Grund festhalten (für später: „da war ich schon, abgesagt wegen …“). opt.grund = Vorschlag oben (v142, keine Rückmeldung)
@@ -659,11 +668,18 @@ window.Projekt = (() => {
       <details class="more card" style="margin-top:12px"><summary>${icon('home')}<span>Weiteres<small>Räume, Projekt löschen</small></span>${icon('chevron', 'more-chev')}</summary>
       ${raeumeHtml}
       <button class="link-danger" id="wDel">${icon('trash')} Projekt löschen</button></details>`;
+    // v155 (Runde 19 B2): oben immer die Leiste Fotos, Fortschritt, Mängel, Änderungswünsche, Tagebuch (maengel.js), darunter die Abschnitte
     const baustelle = `
+      ${window.Maengel ? Maengel.leiste(w, nFotos) : ''}
+      <div id="wAnsprechen"></div>
       <div id="wFort"></div>
+      <div id="wMaengel"></div>
+      <div id="wAend"></div>
+      <div id="wTb"></div>
+      ${k ? `<div id="wFotoSec"><div class="sec-h"><h2>Fotos</h2>${nFotos ? `<span class="count">${nFotos}</span>` : ''}</div>
+        <button class="notice plain" data-bilder>${icon('camera')}<span><b>Fotos und Dokumente</b> · ${nFotos ? `${nFotos} ${nFotos === 1 ? 'Bild' : 'Bilder'}` : 'Baustelle fotografieren'}, gleicher Ordner wie beim Kunden</span>${icon('chevron')}</button>
+        <button type="button" class="btn secondary small" id="wBsFoto" style="margin-top:8px">${icon('camera')} ${window.Tabelle?.istBuero?.() ? 'Fotos hinzufügen' : 'Fotos machen'}</button></div>` : ''}
       <div id="wBau"></div>
-      ${k ? `<div class="sec-h"><h2>Fotos</h2>${nFotos ? `<span class="count">${nFotos}</span>` : ''}</div>
-        <button class="notice plain" data-bilder>${icon('camera')}<span><b>Fotos und Dokumente</b> · ${nFotos ? `${nFotos} ${nFotos === 1 ? 'Bild' : 'Bilder'}` : 'Baustelle fotografieren'}, gleicher Ordner wie beim Kunden</span>${icon('chevron')}</button>` : ''}
       <div id="wNt"></div>
       <div class="sec-h" style="margin-top:18px"><h2>Abnahme</h2></div>
       <div id="wAbn"></div>
@@ -2415,7 +2431,7 @@ window.Projekt = (() => {
   /** Für To-dos: eine Team-ID, '' = beide (ein To-do, das beide sehen; wer es erledigt, hakt es für beide ab). */
   function projektWer(w) { const ids = ansprechIds(w); return ids.length === 1 ? ids[0] : ''; }
   /** Einplanungs-To-dos (gehen an den Projekt-Ansprechpartner). Spätere Versionen tragen ihre Arten hier ein. */
-  const EINPLAN_ARTEN = ['vergabe', 'subBeauftragen', 'subBestaetigung', 'material', 'subErinnerung'];
+  const EINPLAN_ARTEN = ['vergabe', 'subBeauftragen', 'subBestaetigung', 'material', 'subErinnerung', 'nachtragAnbieten'];
   /** Ansprechpartner geändert: offene Einplanungs-To-dos des Vorgangs bekommen den neuen Empfänger. */
   async function einplanTodosWer(w) {
     if (!window.Todos?.aendern) return;

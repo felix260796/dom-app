@@ -2,7 +2,7 @@
 /* DOM – Baustellen auf einen Blick (v154, Runde 19 A8/A9/B12).
  * Seite „Baustellen“ (Menü und Seitenleiste, state.tab = 'baustellen'): laufende Baustellen und eingeplante mit Baustart in den nächsten
  *   Vorgabe baustellenVorlaufTage Tagen. Je Baustelle: wer heute und morgen da ist (Bauzeitenplan, Sub zum Baustart, Termine des Projekts),
- *   Fortschritt (Fortschritt.kurz), Dringlichkeit (Sub-Bestätigung, Unterschrift, Vergabe, Sub ohne Antwort, Lieferung überfällig, offene Mängel).
+ *   Fortschritt (Fortschritt.kurz), Dringlichkeit (Sub-Bestätigung, Unterschrift, Vergabe, Sub ohne Antwort, Lieferung überfällig, offene Mängel aus Maengel.offen).
  *   iPhone/iPad Karten, PC Tabelle (Tabelle.liste). „Auf der Karte“ nutzt die vorhandene Karte (Karte.baustellen).
  * Heute: Karte „Baustart …“ am Baustart-Tag (baustartKarte) und „Heute auf den Baustellen“ (heuteKarte).
  * Baut auf app.js, core.js, projekt.js, kunden.js, partner.js, kalender.js, fortschritt.js, vorbereiten.js auf. */
@@ -49,7 +49,7 @@ window.Baustellen = (() => {
     if (+x.vgOffen) out.push({ text: +x.vgOffen === 1 ? '1 Gewerk nicht vergeben' : `${x.vgOffen} Gewerke nicht vergeben` });
     const eo = window.Vorbereiten?.erinOffen(w) || []; if (eo.length) out.push({ text: eo.length === 1 ? 'Sub hat nicht geantwortet' : `${eo.length} Subs ohne Antwort` });
     const lu = (w.bestellungen || []).filter((b) => b.status !== 'geliefert' && b.liefertermin && b.liefertermin < h).length; if (lu) out.push({ text: lu === 1 ? 'Lieferung überfällig' : `${lu} Lieferungen überfällig`, rot: true });
-    const m = (w.abnahme?.maengel || []).filter((y) => !y.erledigt).length; if (m) out.push({ text: m === 1 ? '1 Mangel offen' : `${m} Mängel offen`, rot: true });
+    const m = (window.Maengel ? Maengel.offen(w) : (w.abnahme?.maengel || []).filter((y) => !y.erledigt)).length; if (m) out.push({ text: m === 1 ? '1 Mangel offen' : `${m} Mängel offen`, rot: true });
     return out;
   }
   const fortVon = (w) => window.Fortschritt?.kurz(w) || null;

@@ -1,7 +1,8 @@
 'use strict';
 /* DOM – Baustelle: Bestellungen beim Lieferanten (B13) und Abnahmeprotokoll mit Unterschrift (B18).
  * Bestellungen: w.bestellungen [{ id, partnerId, von, was, datum, liefertermin, status: 'bestellt'|'geliefert', notiz }]
- * Abnahme: w.abnahme { datum, anwesend, raeume: [Name], maengel: [{ id, text, frist, erledigt }], vorbehalt, unterschriftKunde, unterschriftWir, t }
+ * Abnahme: w.abnahme { datum, anwesend, raeume: [Name], vorbehalt, unterschriftKunde, unterschriftWir, t }. Mängel seit v155 in w.maengel (maengel.js,
+ *   ein Eintrag für Baustelle, Abnahme und Gewährleistung): das Protokoll zeigt alle offenen und die bei der Abnahme erfassten, neue bekommen quelle 'abnahme'.
  * Beides hängt im Projekt (projekt.js ruft Baustelle.abschnitt auf). Baut auf app.js, core.js, projekt.js, kunden.js, partner.js auf. */
 window.Baustelle = (() => {
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -15,7 +16,7 @@ window.Baustelle = (() => {
     const best = w.bestellungen || [];
     const offen = best.filter((b) => b.status !== 'geliefert');
     const ab = w.abnahme;
-    const maengelOffen = (ab?.maengel || []).filter((m) => !m.erledigt).length;
+    const maengelOffen = window.Maengel ? Maengel.offen(w).length : (ab?.maengel || []).filter((m) => !m.erledigt).length;
     const bestHtml = `<div class="sec-h"><h2>Bestellungen</h2>${best.length ? `<span class="count">${offen.length ? `${offen.length} offen` : 'alles geliefert'}</span>` : ''}</div>
       <div class="plist">${best.map((b) => `<button class="pcard" data-best="${b.id}"><span class="pc-ph">${icon('clipboard')}</span>
         <span class="pc-t"><b>${esc(b.was || 'Bestellung')}</b>
@@ -78,7 +79,13 @@ window.Baustelle = (() => {
   // ---------- Abnahme ----------
   function abnahme(w, list, fertig) {
     const k = Kunden.byId(w.kundeId);
-    const a = structuredClone(w.abnahme || { datum: heute(), anwesend: [Kunden.name(k) || w.customer, ...(window.Kalender?.team() || []).map((p) => p.name)].filter(Boolean).join(', '), raeume: list.map((r) => r.room || 'Raum'), maengel: [], vorbehalt: '', unterschriftKunde: '', unterschriftWir: '' });
+    const alle = Maengel.liste(w); // v155: eine Mängelliste je Vorgang (alte w.abnahme.maengel sind damit übernommen)
+    const a = structuredClone(w.abnahme || { datum: heute(), anwesend: [Kunden.name(k) || w.customer, ...(window.Kalender?.team() || []).map((p) => p.name)].filter(Boolean).join(', '), raeume: list.map((r) => r.room || 'Raum'), vorbehalt: '', unterschriftKunde: '', unterschriftWir: '' });
+    delete a.maengel;
+    // Arbeitskopie: alle offenen Mängel (auch von der Baustelle) und die bei der Abnahme erfassten erledigten
+    a.maengel = alle.filter((m) => !m.erledigt || m.quelle === 'abnahme').map((m) => ({ ...structuredClone(m), erledigt: !!m.erledigt }));
+    const bereich = (id) => (id ? list.find((r) => r.id === id)?.room || '' : '');
+    const subN = (id) => (id ? Partner.titel?.(Partner.byId(id)) || '' : '');
     header('Abnahmeprotokoll', w.titel || Kunden.name(k) || '', { label: 'Zurück', fn: fertig });
     const render = () => {
       main().innerHTML = `<div class="card kform">
@@ -89,7 +96,8 @@ window.Baustelle = (() => {
         </div>
         <div class="sec-h"><h2>Mängel</h2>${a.maengel.length ? `<span class="count">${a.maengel.filter((m) => !m.erledigt).length} offen</span>` : ''}</div>
         <div class="card kform">${a.maengel.map((m, i) => `<div class="mangel"><label class="chk"><input type="checkbox" data-merl="${i}" ${m.erledigt ? 'checked' : ''}> erledigt</label>
-            <textarea data-mtext="${i}" placeholder="z. B. Silikonfuge an der Wanne nacharbeiten">${esc(m.text)}</textarea>
+            <textarea data-mtext="${i}" data-frei placeholder="z. B. Silikonfuge an der Wanne nacharbeiten">${esc(m.text)}</textarea>
+            ${[bereich(m.bereichId), subN(m.partnerId), m.fotos?.length ? `${m.fotos.length} ${m.fotos.length === 1 ? 'Foto' : 'Fotos'}` : '', m.quelle && m.quelle !== 'abnahme' ? 'von der Baustelle' : ''].filter(Boolean).length ? `<small class="muted">${esc([bereich(m.bereichId), subN(m.partnerId), m.fotos?.length ? `${m.fotos.length} ${m.fotos.length === 1 ? 'Foto' : 'Fotos'}` : '', m.quelle === 'baustelle' ? 'von der Baustelle' : m.quelle === 'gewaehr' ? 'Gewährleistung' : ''].filter(Boolean).join(' · '))}</small>` : ''}
             <div class="row"><div><label>Frist</label><input type="date" data-mfrist="${i}" value="${esc(m.frist)}"></div><button class="icon-btn" data-mdel="${i}" aria-label="Löschen" style="align-self:flex-end">${icon('trash')}</button></div></div>`).join('') || '<p class="hint" style="margin:0">Keine Mängel. Gut so.</p>'}
           <button type="button" class="link-add" id="mNeu">${icon('plus')} Mangel hinzufügen</button></div>
         <div class="card kform">
@@ -110,13 +118,22 @@ window.Baustelle = (() => {
         $$('[data-merl]').forEach((x) => (a.maengel[+x.dataset.merl].erledigt = x.checked));
         a.unterschriftKunde = sK.bild() || a.unterschriftKunde; a.unterschriftWir = sW.bild() || a.unterschriftWir;
       };
-      $('#mNeu').onclick = () => { lesen(); a.maengel.push({ id: uid(), text: '', frist: '', erledigt: false }); render(); };
+      $('#mNeu').onclick = () => { lesen(); a.maengel.push({ id: uid(), text: '', frist: '', erledigt: false, quelle: 'abnahme', neu: true }); render(); };
       $$('[data-mdel]').forEach((x) => (x.onclick = () => { lesen(); a.maengel.splice(+x.dataset.mdel, 1); render(); }));
       const speichern = async () => {
         lesen(); a.maengel = a.maengel.filter((m) => m.text);
-        a.t = Date.now(); w.abnahme = a;
+        // zurück in die eine Liste: geändert, neu, gelöscht
+        const ids = new Set(a.maengel.map((m) => m.id)), gezeigt = new Set(alle.filter((m) => !m.erledigt || m.quelle === 'abnahme').map((m) => m.id));
+        w.maengel = Maengel.liste(w).filter((m) => !gezeigt.has(m.id) || ids.has(m.id));
+        for (const x of a.maengel) {
+          const da = w.maengel.find((m) => m.id === x.id);
+          if (da) { da.text = x.text; da.frist = x.frist; if (x.erledigt && !da.erledigt) Maengel.erledigen(w, da.id); else if (!x.erledigt && da.erledigt) da.erledigt = false; }
+          else { const m = Maengel.anlegen(w, { text: x.text, frist: x.frist, quelle: 'abnahme' }); m.id = x.id; if (x.erledigt) Maengel.erledigen(w, m.id); }
+        }
+        a.t = Date.now();
+        const { maengel: _nurPdf, ...ab } = a; w.abnahme = ab; // a.maengel bleibt nur für dieses Fenster und das PDF, gespeichert wird w.maengel
         // Abnahme mit Unterschrift und ohne offene Mängel: Baustelle abschließen
-        if (a.unterschriftKunde && !a.maengel.some((m) => !m.erledigt) && Projekt.norm(w.status) === '') { w.status = 'fertig'; (w.verlauf ??= []).push({ st: 'fertig', t: Date.now() }); toast('Abgenommen. Baustelle ist abgeschlossen.', 4000); }
+        if (a.unterschriftKunde && !Maengel.offen(w).length && Projekt.norm(w.status) === '') { w.status = 'fertig'; (w.verlauf ??= []).push({ st: 'fertig', t: Date.now() }); toast('Abgenommen. Baustelle ist abgeschlossen.', 4000); }
         await Projekt.save(w);
       };
       $('#aNur').onclick = async () => { await speichern(); fertig(); };

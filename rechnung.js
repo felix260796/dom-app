@@ -168,9 +168,10 @@ window.Rechnung = (() => {
   }
 
   // ---------- Nachtrag ----------
-  async function nachtrag(w, n, fertig) {
+  async function nachtrag(w, n, fertig, vorlage = null) {
     const neu = !n;
-    n = n ? { ...n } : { id: uid(), text: '', menge: 1, einheit: 'pauschal', ep: 0, lohn: true, datum: heute(), stunden: '', beschreibung: '' };
+    // v155: vorlage = Felder für einen neuen Nachtrag (z. B. Text aus einem Änderungswunsch)
+    n = n ? { ...n } : { id: uid(), text: '', menge: 1, einheit: 'pauschal', ep: 0, lohn: true, datum: heute(), stunden: '', beschreibung: '', ...(vorlage || {}) };
     let foto = n.foto ? await kvGet('ntfoto:' + n.id) : null;
     header(neu ? 'Nachtrag' : 'Nachtrag bearbeiten', w.titel || '', { label: 'Zurück', fn: fertig });
     main().innerHTML = `<div class="card">

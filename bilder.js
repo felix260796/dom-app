@@ -292,7 +292,7 @@ window.Bilder = (() => {
    * { kundeId, objektId, projektId?, ordnerId?, ordnerName? } → Anzahl der Fotos. Auch für andere Bereiche (z. B. „Vor Ort“). */
   /** Fotos aus der Mediathek in denselben Ordner wie „Fotos machen“ (Runde 15, B7). In der App Apples Auswahl,
    * sonst die Dateiauswahl des Browsers. */
-  async function ausMediathek({ kundeId, objektId = '', projektId = '', ordnerId = '', ordnerName = '', bereichId = '' }) {
+  async function ausMediathek({ kundeId, objektId = '', projektId = '', ordnerId = '', ordnerName = '', bereichId = '', ids = null }) {
     let roh = [];
     if (window.Geraet?.nativ?.()) { try { roh = await Geraet.mediathek(1600); } catch (e) { toast('Mediathek ging nicht: ' + (e?.message || e), 5000); return 0; } }
     else roh = await new Promise((ok) => {
@@ -309,13 +309,14 @@ window.Bilder = (() => {
       const data = await resize(r, 1600, 'image/jpeg', 0.8), id = uid();
       await kvSet('bild:' + id, data);
       dd.bilder.push({ id, t: Date.now(), ordner: o.id, projektId, ...(bereichId ? { bereichId } : {}), text: '', thumb: await resize(data, 320, 'image/jpeg', 0.7) });
+      if (Array.isArray(ids)) ids.push(id); // v155: wer die IDs braucht (z. B. Fotos eines Mangels), gibt eine Liste mit
     }
     await speichern(kundeId, objektId, dd);
     toast(`${roh.length} ${roh.length === 1 ? 'Bild' : 'Bilder'} in „${o.name}“ gespeichert`, 3500);
     return roh.length;
   }
 
-  async function fotosMachen({ kundeId, objektId = '', projektId = '', ordnerId = '', ordnerName = '', bereichId = '' }) {
+  async function fotosMachen({ kundeId, objektId = '', projektId = '', ordnerId = '', ordnerName = '', bereichId = '', ids = null }) {
     const nm = ordnerName || fotoOrdner();
     let wo = '';
     const n = await Kamera.serie({ titel: 'Fotos', onFoto: async (roh) => {
@@ -327,6 +328,7 @@ window.Bilder = (() => {
       await kvSet('bild:' + id, data);
       dd.bilder.push({ id, t: Date.now(), ordner: o.id, projektId, ...(bereichId ? { bereichId } : {}), text: '', thumb: await resize(data, 320, 'image/jpeg', 0.7) });
       await speichern(kundeId, objektId, dd);
+      if (Array.isArray(ids)) ids.push(id);
       wo = o.name;
     } });
     if (n) toast(`${n} ${n === 1 ? 'Foto' : 'Fotos'} in „${wo}“ gespeichert`, 3500);
