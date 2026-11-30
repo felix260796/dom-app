@@ -181,6 +181,8 @@ window.Rechnung = (() => {
     if (a.zeilen.length) opts.push({ label: st.abschl.length ? 'Schlussrechnung' : 'Rechnung über den ganzen Auftrag', icon: icon('file'), value: 'schluss',
       sub: st.abschl.length ? `${eur(r2(a.netto * 1.19))} brutto minus ${st.abschl.length} ${st.abschl.length === 1 ? 'Abschlag' : 'Abschläge'} = noch ${eur(r2(a.netto * 1.19 - abBrutto))}` : `${eur(a.netto)} netto, alle Positionen aus dem Angebot${a.nachtraege.length ? ' und die Nachträge' : ''}` });
     else opts.push({ label: st.abschl.length ? 'Schlussrechnung mit eigenen Positionen' : 'Rechnung mit eigenen Positionen', sub: 'Kein Angebot im Projekt: Leistungen selbst eintragen', icon: icon('list'), value: 'eigen' });
+    const mgOffen = window.Maengel ? Maengel.offen(w).length : 0; // v161 (A12): Schlussrechnung geht immer, nur ein stiller Hinweis
+    if (mgOffen) { const o = opts.find((x) => x.value === 'schluss' || x.value === 'eigen'); if (o) o.sub = `${o.sub} · ${mgOffen} ${mgOffen === 1 ? 'offener Mangel' : 'offene Mängel'}`; }
     const v = await sheet(`Welche Rechnung für ${Kunden.name(Kunden.byId(w.kundeId)) || w.customer || 'den Kunden'}?`, opts);
     if (!v) return;
     erstellen(w, v === 'plan' || v === 'frei' ? 'abschlag' : 'schluss', fertig, { eigen: v === 'eigen', frei: v === 'frei' });
@@ -403,7 +405,8 @@ window.Rechnung = (() => {
         <div class="kalk-z big" style="--c:var(--navy)"><span>Noch zu zahlen</span><b>${eur(zahlbetrag(r))}</b></div>`;
     const render = () => {
       const fehlt = !Kunden.postanschrift(k);
-      main().innerHTML = `<div class="card radr">
+      const mgOffen = art === 'schluss' && window.Maengel ? Maengel.offen(w).length : 0; // v161 (A12)
+      main().innerHTML = `${mgOffen ? `<p class="hint mg-hin">${mgOffen} ${mgOffen === 1 ? 'offener Mangel' : 'offene Mängel'} im Projekt. Die Schlussrechnung geht trotzdem.</p>` : ''}<div class="card radr">
           <small class="muted">Rechnung an</small>
           <p>${anschrift().map((l) => esc(l)).join('<br>')}</p>
           ${fehlt ? `<p class="warn" style="margin:4px 0 0">Keine eigene Rechnungsanschrift beim Kunden. Es wird die Anschrift der Baustelle genommen.</p>` : ''}

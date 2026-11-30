@@ -94,6 +94,7 @@ window.Projekt = (() => {
     await kvSet('projectIndex', idx);
     if (['geplant', ''].includes(norm(w.status)) && window.Vorbereiten) { try { await Vorbereiten.planen(w, list); } catch (e) { console.warn('Vorbereiten', e); } } // v153: Material, Sub-Erinnerungen
     if (norm(w.status) !== 'angebot' && w.nachfass?.log?.length) nachfassTodosZu(w.id); // zugesagt oder abgesagt: Nachfassen ist erledigt
+    if (['', 'fertig', 'rechnung', 'bezahlt'].includes(norm(w.status)) && window.Abnahme) { try { await Abnahme.planen(w); } catch (e) { console.warn('Abnahme', e); } } // v161: To-dos Abnahmetermin, Schlussrechnung
   }
   const neuesProjekt = () => ({ id: uid(), kind: 'wohnung', created: Date.now(), customer: '', address: '', rooms: [], mappe: {}, pdfProducts: true, pdfPrices: false, pdfEvening: true });
 
@@ -278,6 +279,7 @@ window.Projekt = (() => {
     if ($('#wKosten')) window.Finanzen?.projektAbschnitt($('#wKosten'), w);
     if ($('#wRech')) window.Rechnung?.projektAbschnitt($('#wRech'), w, $('#wNt') || phase(w) !== 'angebot' ? 'rechnungen' : '');
     if ($('#wNt')) window.Rechnung?.projektAbschnitt($('#wNt'), w, 'nachtraege');
+    if (window.Abnahme && $('#wGewaehr')) Abnahme.zeile($('#wGewaehr'), w, list).catch((e) => console.warn('Gewährleistung', e)); // v161 (C7)
     if (window.Nachtrag && $('#wNtZus')) Nachtrag.hinweis($('#wNtZus'), w).catch((e) => console.warn('Nachtrag', e)); // v160: Zusage fehlt
     if ($('#wStd')) window.Tagebuch?.stundenKarte($('#wStd'), w, list).catch((e) => console.warn('Stunden', e)); // v156: abrechenbare Stunden aus dem Bautagebuch
     if ($('#wHinweis')) $('#wHinweis').oninput = debounce(async (e) => { w.hinweise = e.target.value.trim(); await save(w); }, 500);
@@ -649,6 +651,7 @@ window.Projekt = (() => {
       </div>`;
     const uebersicht = `
       ${statusKarte(w)}
+      <div id="wGewaehr"></div>
       <div id="wNtZus"></div>
       <div id="wVorb"></div>
       <div id="wBsInfo"></div>
@@ -2445,7 +2448,7 @@ window.Projekt = (() => {
   /** Für To-dos: eine Team-ID, '' = beide (ein To-do, das beide sehen; wer es erledigt, hakt es für beide ab). */
   function projektWer(w) { const ids = ansprechIds(w); return ids.length === 1 ? ids[0] : ''; }
   /** Einplanungs-To-dos (gehen an den Projekt-Ansprechpartner). Spätere Versionen tragen ihre Arten hier ein. */
-  const EINPLAN_ARTEN = ['vergabe', 'subBeauftragen', 'subBestaetigung', 'material', 'subErinnerung', 'nachtragAnbieten'];
+  const EINPLAN_ARTEN = ['vergabe', 'subBeauftragen', 'subBestaetigung', 'material', 'subErinnerung', 'nachtragAnbieten', 'abnahmeTermin', 'schlussrechnung'];
   /** Ansprechpartner geändert: offene Einplanungs-To-dos des Vorgangs bekommen den neuen Empfänger. */
   async function einplanTodosWer(w) {
     if (!window.Todos?.aendern) return;

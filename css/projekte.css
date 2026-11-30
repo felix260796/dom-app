@@ -563,3 +563,21 @@ details.bs .tot span:last-child { color: var(--muted); }
 .nt-ber > b { display: block; margin-bottom: 4px; }
 .nt-akt { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .nt-akt .link-danger { align-self: flex-start; }
+
+/* ---------- Abnahme und Gewährleistung (v161) ---------- */
+.gw-karte { border-left: 4px solid #2f8a57; display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
+.gw-karte.ab { border-left-color: #8a8f98; }
+.gw-z { display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; width: 100%; }
+.gw-z > span { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.gw-z small { color: var(--muted); font-size: 12px; }
+.gw-karte .btn { align-self: flex-start; }
+.ab-merk { margin: 10px 0; border-left: 4px solid #b7791f; }
+.ab-merk summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
+.ab-mz { display: flex; flex-direction: column; padding: 6px 0; border-top: 1px solid var(--line, #e5e7eb); }
+.ab-mz small { color: var(--muted); font-size: 12px; }
+.ab-merk-leer, .ab-subs, .ab-frist { margin: 8px 2px; }
+.ab-teile { margin-top: 8px; }
+.mg-gw { margin: 6px 0 0; font-size: 13px; }
+.mg-gw.ok { color: #2f8a57; }
+.mg-gw.ab { color: #8a8f98; }
+.mg-hin { margin: 0 2px 10px; color: #b7791f; }

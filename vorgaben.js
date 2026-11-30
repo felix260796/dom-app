@@ -259,6 +259,14 @@ const VORGABEN = {
       { k: 'rundmailBetreff', l: 'Rundmail: Betreff vorbelegt', t: 'zeile', d: '' },
       { k: 'rundmailText', l: 'Rundmail: Text vorbelegt', t: 'text', d: 'Hallo,\n\n\n\nViele Grüße\n{absender}\n{firma}', h: 'Platzhalter: {absender} (wem das Gerät gehört), {firma}. Die Mail geht an alle in BCC, darum ohne persönlichen Namen.' },
     ]],
+    ['Abnahme und Gewährleistung', [
+      { k: 'textReferenzFotos', l: 'Abnahmeprotokoll: Satz, wenn „Fotos als Referenz erlaubt“ angehakt ist (Platzhalter, bitte rechtlich prüfen lassen)', t: 'text', d: 'Der Auftraggeber ist einverstanden, dass {firma} Fotos der ausgeführten Leistungen ohne Namen und Anschrift als Referenz zeigt (z. B. auf der Internetseite). Das Einverständnis kann jederzeit widerrufen werden.', h: '{firma}. Ohne Haken steht im Protokoll „Nicht erlaubt.“' },
+      { k: 'gewaehrJahre', l: 'Gewährleistung intern je Gewerk in Jahren (eine Zeile je Gewerk, „Gewerk: Jahre“)', t: 'liste', d: ['Sonstige: 2'], h: 'Nur intern, keine Erinnerung. Der Text im Angebot bleibt bei 2 Jahren. Gewerk wie der Untertitel im Angebot, z. B. „Dach: 5“. Nicht genannte Gewerke nehmen „Sonstige“.' },
+      { k: 'abnahmeTerminTage', l: 'Alle Schritte abgehakt: To-do „Abnahmetermin vereinbaren“ fällig nach so vielen Tagen', t: 'zahl', d: 2, h: 'Geht an den Ansprechpartner im Projekt.' },
+      { k: 'abnahmeFristTage', l: 'Frist zur Abnahme: Vorschlag in Tagen ab heute', t: 'zahl', d: 14, h: 'Beim Setzen änderbar.' },
+      { k: 'textAbnahmeFristBetreff', l: 'Frist zur Abnahme: Betreff', t: 'zeile', d: 'Abnahme der Leistungen: {projekt}', h: '{projekt}, {objekt}, {frist}' },
+      { k: 'textAbnahmeFrist', l: 'Frist zur Abnahme setzen: Text (Platzhalter, bitte rechtlich prüfen lassen)', t: 'text', d: '{anrede}\ndie Arbeiten beim Projekt {projekt} ({objekt}) sind fertiggestellt. Die Abnahme ist bisher nicht erfolgt, Mängel wurden uns nicht genannt.\nWir bitten Sie, die Leistungen bis zum {frist} abzunehmen. Für einen gemeinsamen Termin melden Sie sich gern bei uns.\nViele Grüße\n{name}\n{firma}', h: 'PLATZHALTER, rechtlich prüfen lassen. {anrede}, {projekt}, {objekt}, {frist}, {fertig} (Datum fertig), {leistungen}, {name}, {firma}. Weg wählbar: Mail, WhatsApp, Brief (PDF).' },
+    ]],
     ['Baustelle', [
       { k: 'textAbnahme', l: 'Text im Abnahmeprotokoll', t: 'text', d: 'Die oben genannten Leistungen wurden am {datum} gemeinsam begangen und {ergebnis} abgenommen. Mit der Abnahme beginnt die Gewährleistungsfrist. Aufgeführte Mängel beseitigt der Auftragnehmer innerhalb der genannten Fristen.' },
     ]],

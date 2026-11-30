@@ -175,8 +175,9 @@ window.Maengel = (() => {
 
   // ---------- Abschnitt Mängel ----------
   const fristHtml = (m) => (m.frist ? `<span class="${!m.erledigt && m.frist < heute() ? 'mg-rot' : ''}">Frist ${esc(tag(m.frist))}</span>` : '');
-  function zeileM(m, list, th) {
-    const info = [bereichName(list, m.bereichId), m.partnerId ? subName(m.partnerId) : '', m.quelle !== 'baustelle' ? QUELLE[m.quelle] : '', m.fotos.length ? `${m.fotos.length} ${m.fotos.length === 1 ? 'Foto' : 'Fotos'}` : '', m.ansprechen ? 'ansprechen' : '', m.erledigt ? `erledigt ${tagT(m.erledigt.t)}` : '']
+  function zeileM(m, list, th, gw = null) {
+    const fr = gw && m.quelle === 'gewaehr' && !m.erledigt ? Abnahme.mangelFrist(gw, m) : null; // v161 (C8): läuft die Gewährleistung noch?
+    const info = [fr ? Abnahme.fristText(fr) : '', bereichName(list, m.bereichId), m.partnerId ? subName(m.partnerId) : '', m.quelle !== 'baustelle' ? QUELLE[m.quelle] : '', m.fotos.length ? `${m.fotos.length} ${m.fotos.length === 1 ? 'Foto' : 'Fotos'}` : '', m.ansprechen ? 'ansprechen' : '', m.erledigt ? `erledigt ${tagT(m.erledigt.t)}` : '']
       .filter(Boolean).map((x) => esc(x));
     const f = fristHtml(m); if (f && !m.erledigt) info.push(f);
     const bild = m.erledigt?.foto || m.fotos[0];
@@ -186,10 +187,11 @@ window.Maengel = (() => {
   async function abschnitt(el, w, list, neu) {
     if (!el) return;
     const th = await thumbs(w);
+    const gw = window.Abnahme && liste(w).some((m) => m.quelle === 'gewaehr') ? await Abnahme.gewaehr(w, list).catch(() => null) : null; // v161 (C8)
     const l = liste(w), o = l.filter((m) => !m.erledigt).sort((a, b) => (a.frist || '9999').localeCompare(b.frist || '9999') || a.t - b.t), e = l.filter((m) => m.erledigt);
     el.innerHTML = `<div class="sec-h"><h2>Mängel</h2>${l.length ? `<span class="count">${o.length} offen</span>` : ''}</div>
       <div class="card mg-karte">
-        ${o.map((m) => zeileM(m, list, th)).join('') || '<p class="hint" style="margin:0 0 8px">Keine offenen Mängel.</p>'}
+        ${o.map((m) => zeileM(m, list, th, gw)).join('') || '<p class="hint" style="margin:0 0 8px">Keine offenen Mängel.</p>'}
         ${e.length ? `<details class="mg-erl"><summary>${e.length} erledigt</summary>${e.map((m) => zeileM(m, list, th)).join('')}</details>` : ''}
         <div class="mg-knoepfe"><button type="button" class="btn secondary small" id="mgNeu">${icon('plus')} Mangel hinzufügen</button>
           ${l.length ? `<button type="button" class="btn secondary small" id="mgListe">${icon('file')} Mängelliste</button>` : ''}</div>
@@ -217,6 +219,8 @@ window.Maengel = (() => {
     const m = neu ? normM({ id: uid(), t: Date.now(), wer: werKurz(), quelle: vor.quelle || quelleVon(w), frist: vor.frist ?? fristVorschlag(), bereichId: vor.bereichId || '', partnerId: vor.partnerId || '' }) : structuredClone(m0);
     const render = async () => {
       const th = await thumbs(w);
+      const gw = m.quelle === 'gewaehr' && window.Abnahme ? await Abnahme.gewaehr(w, list).catch(() => null) : null; // v161 (C8)
+      const gwF = gw ? Abnahme.mangelFrist(gw, m) : null;
       header(neu ? (vor.nr ? `Mangel ${vor.nr}` : 'Mangel') : 'Mangel', w.titel || '', { label: 'Zurück', fn: fertig });
       main().innerHTML = `<div class="card kform">
           <label style="margin-top:0">Was ist der Mangel?</label>
@@ -226,16 +230,19 @@ window.Maengel = (() => {
           <div class="row"><div><label>Bereich</label><select id="mgBer">${bereichOptionen(list, m.bereichId)}</select></div>
             <div><label>Frist</label><input type="date" id="mgFrist" value="${esc(m.frist)}"></div></div>
           <label>Wer behebt?</label><select id="mgSub">${subOptionen(w, m.partnerId)}</select>
+          ${gw ? `<label>Gewerk (für die Gewährleistung)</label><select id="mgGew"><option value="">automatisch</option>${gw.gewerke.map((x) => `<option value="${esc(x.g || x.name)}" ${(x.g || x.name) === m.gewerk ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+          <p class="mg-gw ${gwF?.laeuft ? 'ok' : 'ab'}">${esc(Abnahme.fristText(gwF))}</p>` : ''}
           <label class="chk"><input type="checkbox" id="mgAnspr" ${m.ansprechen ? 'checked' : ''}> Beim nächsten Mal ansprechen</label>
           <p class="hint" style="margin:6px 0 0">${esc(QUELLE[m.quelle])}${neu ? '' : ` · angelegt am ${esc(tagT(m.t))}${m.wer ? ' von ' + esc(m.wer) : ''}`}${m.gesendet.length ? ` · geschickt: ${m.gesendet.map((g) => `${g.an === 'kunde' ? 'Kunde' : esc(subName(g.an))} ${esc(tagT(g.t))}`).join(', ')}` : ''}</p>
         </div>
         ${m.erledigt ? `<div class="card mg-erledigt">${icon('check')}<span>Erledigt am ${esc(tagT(m.erledigt.t))}${m.erledigt.wer ? ' von ' + esc(m.erledigt.wer) : ''}</span>${m.erledigt.foto ? `<span class="mg-foto">${th.get(m.erledigt.foto) ? `<img src="${th.get(m.erledigt.foto)}" alt="">` : ''}</span>` : ''}</div>` : ''}
         <button class="btn big block" id="mgOk">${icon('check')} Speichern</button>
         ${neu ? `<button class="btn secondary block" id="mgWeiter" style="margin-top:8px">${icon('plus')} Speichern und nächster Mangel</button>` : ''}
+        ${!neu && !m.erledigt && m.partnerId && Partner.byId(m.partnerId) ? `<button class="btn secondary block" id="mgAnSub" style="margin-top:8px">${icon('share')} An ${esc(subName(m.partnerId))} schicken</button>` : ''}
         ${!neu && !m.erledigt ? `<button class="btn secondary block" id="mgErl" style="margin-top:8px">${icon('check')} Erledigt abhaken</button>` : ''}
         ${!neu && m.erledigt ? `<button class="btn secondary block" id="mgAuf" style="margin-top:8px">Wieder öffnen</button>` : ''}
         ${neu ? '' : `<button class="link-danger" id="mgDel">${icon('trash')} Mangel löschen</button>`}`;
-      const lesen = () => { m.text = $('#mgText').value.trim(); m.bereichId = $('#mgBer').value; m.frist = $('#mgFrist').value; m.partnerId = $('#mgSub').value; m.ansprechen = $('#mgAnspr').checked; };
+      const lesen = () => { m.text = $('#mgText').value.trim(); m.bereichId = $('#mgBer').value; m.frist = $('#mgFrist').value; m.partnerId = $('#mgSub').value; m.ansprechen = $('#mgAnspr').checked; if ($('#mgGew')) m.gewerk = $('#mgGew').value; };
       const sichern = async () => {
         lesen();
         if (!m.text) { toast('Bitte kurz eintragen, was der Mangel ist.'); return false; }
@@ -246,6 +253,8 @@ window.Maengel = (() => {
       $('#mgFoto').onclick = async () => { lesen(); const ids = await fotosHolen(w, list, { bereichId: m.bereichId }); if (ids.length) { m.fotos.push(...ids); await render(); } };
       $$('[data-mgfweg]').forEach((b) => (b.onclick = async () => { lesen(); m.fotos.splice(+b.dataset.mgfweg, 1); await render(); }));
       $('#mgOk').onclick = async () => { if (await sichern()) { toast('Gespeichert'); fertig(); } };
+      if ($('#mgGew')) $('#mgGew').onchange = async () => { lesen(); await render(); };
+      if ($('#mgAnSub')) $('#mgAnSub').onclick = async () => { if (!(await sichern())) return; await senden(w, list, 'p:' + m.partnerId).catch((er) => { console.error(er); toast('Ging nicht: ' + er.message, 4000); }); await render(); }; // v161 (C8)
       if ($('#mgWeiter')) $('#mgWeiter').onclick = async () => { if (await sichern()) { toast('Gespeichert. Nächster Mangel.'); bearbeiten(w, list, null, fertig, { bereichId: m.bereichId, frist: m.frist, partnerId: m.partnerId, quelle: m.quelle, nr: (vor.nr || 1) + 1 }); } };
       if ($('#mgErl')) $('#mgErl').onclick = async () => {
         lesen();
@@ -314,6 +323,11 @@ window.Maengel = (() => {
       ...(k ? [{ label: 'An den Kunden schicken', sub: zuletzt('kunde') || 'Alle Punkte mit Stand', icon: icon('user'), value: 'kunde' }] : []),
       ...subs.map((id) => { const n = l.filter((m) => !m.erledigt && m.partnerId === id).length; return { label: `An ${subName(id)}: nur seine Punkte`, sub: [`${n} ${n === 1 ? 'Punkt' : 'Punkte'} offen`, zuletzt(id)].filter(Boolean).join(' · '), icon: icon('users'), value: 'p:' + id }; }),
     ]);
+    return senden(w, list, v);
+  }
+  /** Mängelliste an den Kunden ('kunde') oder einen Sub ('p:<id>', nur seine offenen Punkte) per Klick; 'pdf' = ansehen. */
+  async function senden(w, list, v) {
+    const k = Kunden.byId(w.kundeId), l = liste(w);
     if (!v) return;
     if (v === 'pdf') { const f = await pdf(w, list, { anschrift: k ? Kunden.postanschrift(k) || Besuch.anschriftVon(k) : [], kunde: true }); return pdfAnsicht(f, f.name); }
     const kunde = v === 'kunde', pid = kunde ? '' : v.slice(2), p = kunde ? null : Partner.byId(pid);
@@ -430,5 +444,5 @@ window.Maengel = (() => {
   }
 
   return { liste, offen, anlegen, erledigen, wiederOeffnen, quelleVon, QUELLE, aenderungen, aenderungAnlegen, aenderungStatus, ansprechenListe, angesprochen,
-    fotosHolen, leiste, leisteBind, abschnitt, bearbeiten, pdf, schicken, aenderungenAbschnitt, aenderungBearbeiten, ansprechenAbschnitt };
+    fotosHolen, leiste, leisteBind, abschnitt, bearbeiten, pdf, schicken, senden, aenderungenAbschnitt, aenderungBearbeiten, ansprechenAbschnitt };
 })();
