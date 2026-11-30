@@ -436,3 +436,13 @@ details.bs .tot span:last-child { color: var(--muted); }
 .bp-weg { flex: none; }
 .bp-neu { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
 .bp-ende { font-weight: 600; }
+
+/* ---------- v151: Unterschrift ausstehend, Kalkulation sicher/unsicher ---------- */
+.ua-karte { margin: 0 0 10px; padding: 9px 11px; border-radius: 10px; background: #fdf6e3; border-left: 3px solid #d4a017; display: flex; flex-direction: column; gap: 4px; }
+.ua-karte > b { color: #8a5a00; }
+.ua-karte > span { font-size: 13px; color: #5c4a1a; }
+.ua-knoepfe { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+.vp-bind { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0 4px; }
+.vp-bind > span { font-weight: 600; }
+.vp-bind .seg { margin: 0; }
+.vp-bind-h { margin: 0 0 4px; }

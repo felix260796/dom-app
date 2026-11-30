@@ -139,6 +139,14 @@ window.Buero = (() => {
     };
     if (z.w) {
       const w = z.w, y = scrollY;
+      // v151: Unterschrift ausstehend → hineingezogene Datei kann die unterschriebene Auftragserteilung sein
+      if (ok.length === 1 && Projekt.unterschriftOffen?.(w)) {
+        const v = await sheet('Unterschriebene Auftragserteilung?', [
+          { label: 'Ja, als unterschriebenes Angebot ablegen', sub: 'Dann ist der Auftrag zugesagt, „Unterschrift ausstehend“ endet', icon: icon('check'), value: 'ja' },
+          { label: 'Nein, normal ablegen', sub: bilder.length ? 'als Foto im Projekt' : 'bei den Dokumenten', icon: icon('upload'), value: 'nein' }]);
+        if (v === null || v === undefined) return;
+        if (v === 'ja') { await Projekt.unterschriftAblegen(w, ok[0]); await Projekt.oeffnen(w.id); setTimeout(() => scrollTo(0, y), 50); return; }
+      }
       await fotosAblegen(w.kundeId, w.objektId || '', w.id);
       if (pdfs.length) await dokMerken(pdfs);
       toast([bilder.length && `${bilder.length} ${bilder.length === 1 ? 'Foto' : 'Fotos'}`, pdfs.length && `${pdfs.length} ${pdfs.length === 1 ? 'Dokument' : 'Dokumente'}`].filter(Boolean).join(' und ') + ' abgelegt.', 4000);
@@ -714,7 +722,7 @@ window.Buero = (() => {
     window.Tabelle.liste($('[data-dbpj]', box), { id: 'dbProjekte', leer: 'Kein Projekt eingeplant oder laufend.', oeffnen: (id) => Projekt.oeffnen(id),
       spalten: [{ k: 'kunde', t: 'Kunde' }, { k: 'titel', t: 'Projekt' }, { k: 'phase', t: 'Stand', b: 140 }, { k: 'start', t: 'Baustart', b: 100 }],
       zeilen: laufend.map((x) => ({ id: x.id, werte: { kunde: { text: Kunden.name(Kunden.byId(x.kundeId)) || x.customer || '', html: `<b>${esc(Kunden.name(Kunden.byId(x.kundeId)) || x.customer || '')}</b>` }, titel: x.titel || 'Projekt',
-        phase: { text: PHASE[Projekt.phase(x)] || '', html: esc(PHASE[Projekt.phase(x)] || '') + (Projekt.subGelb(x) ? ' <span class="pc-gelb">Sub-Bestätigung fehlt</span>' : '') }, start: { text: x.baustart ? tag(x.baustart) : '', sort: x.baustart || '' } } })) });
+        phase: { text: PHASE[Projekt.phase(x)] || '', html: esc(PHASE[Projekt.phase(x)] || '') + Projekt.listeHinweise(x) }, start: { text: x.baustart ? tag(x.baustart) : '', sort: x.baustart || '' } } })) });
     const kName = (x) => Kunden.name(Kunden.byId(x?.kundeId)) || x?.customer || '';
     const tel = (x) => Kunden.byId(x?.kundeId)?.telefon || '';
     window.Tabelle.liste($('[data-dbwv]', box), { id: 'wiedervorlage', leer: 'Kein verschicktes Angebot offen.', oeffnen: (id) => Projekt.oeffnen(id),
