@@ -81,6 +81,7 @@ window.Besuch = (() => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
+  // opt.zusatz (v159): weitere Dateien neben dem PDF (z. B. Fotos), gehen bei Mail am PC und über das Teilen-Menü mit.
   // opt.anhang (v147): fertiges PDF (File), das mitgehen soll (z. B. Auftrag an Subunternehmer). Mail am PC über Outlook mit Anhang,
   // am iPhone/iPad über das Teilen-Menü (Mail, WhatsApp), sonst wird die Datei bereitgelegt und die Mail bzw. WhatsApp mit Text geöffnet.
   // „Als PDF“ zeigt dann genau dieses PDF (Drucken, Post), kein neuer Brief.
@@ -106,9 +107,10 @@ window.Besuch = (() => {
     const [art, i] = v.split(':');
     const nr = (x) => telLink(x).slice(4); // +49…
     if (art === 'sms') { oeffnen(`sms:${nr(tels[+i].wert)}${istIos() ? '&' : '?'}body=${encodeURIComponent(kurz)}`); return 'sms'; }
-    const teilen = async (text) => { try { await navigator.share({ files: [datei], title: betreff || titel, text, ohneDialog: true }); return true; } catch (e) { if (e?.name !== 'AbortError') toast('Teilen ging nicht: ' + (e?.message || e), 5000); return false; } };
+    const zusatz = (Array.isArray(opt.zusatz) ? opt.zusatz : []).filter((f) => f instanceof Blob); // v159: weitere Dateien (Fotos)
+    const teilen = async (text) => { try { await navigator.share({ files: [datei, ...zusatz], title: betreff || titel, text, ohneDialog: true }); return true; } catch (e) { if (e?.name !== 'AbortError') toast('Teilen ging nicht: ' + (e?.message || e), 5000); return false; } };
     if (datei && art === 'mail' && window.DomDesktop?.mail) {
-      const r = await window.DomDesktop.mail([{ name: datei.name, daten: await datei.arrayBuffer() }], mails[+i].wert.trim(), betreff || titel, inhalt);
+      const r = await window.DomDesktop.mail([datei, ...zusatz].length ? await Promise.all([datei, ...zusatz].map(async (f) => ({ name: f.name, daten: await f.arrayBuffer() }))) : [], mails[+i].wert.trim(), betreff || titel, inhalt);
       if (r?.weg === 'mailto') toast('Mail ist offen. Die Datei liegt im geöffneten Ordner, bitte in die Mail ziehen.', 9000);
       const ok = await sheet('Ist die Mail verschickt?', [{ label: 'Ja, verschickt', icon: icon('check'), value: 'ja' }, { label: 'Noch nicht', icon: icon('x'), value: 'nein' }]);
       return ok === 'ja' ? 'mail' : false;

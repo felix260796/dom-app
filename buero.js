@@ -147,7 +147,12 @@ window.Buero = (() => {
         if (v === null || v === undefined) return;
         if (v === 'ja') { await Projekt.unterschriftAblegen(w, ok[0]); await Projekt.oeffnen(w.id); setTimeout(() => scrollTo(0, y), 50); return; }
       }
-      await fotosAblegen(w.kundeId, w.objektId || '', w.id);
+      if (bilder.length && window.Fotowelt) { // v159: Bereich und Absender wählen (Fotowelt)
+        const daten = []; for (const f of bilder) daten.push(await resize(await datUrl(f), 2000, 'image/jpeg', 0.85));
+        const t = Math.min(...bilder.map((f) => f.lastModified || Date.now()));
+        const r = await Fotowelt.zuordnen(daten, { quelle: 'geteilt', text: bilder.map((f) => f.name).join(' '), t, wid: w.id });
+        if (!r) { if (!pdfs.length) return; bilder.length = 0; }
+      } else await fotosAblegen(w.kundeId, w.objektId || '', w.id);
       if (pdfs.length) await dokMerken(pdfs);
       toast([bilder.length && `${bilder.length} ${bilder.length === 1 ? 'Foto' : 'Fotos'}`, pdfs.length && `${pdfs.length} ${pdfs.length === 1 ? 'Dokument' : 'Dokumente'}`].filter(Boolean).join(' und ') + ' abgelegt.', 4000);
       if (bilder.length) { aptWahl = 'bild'; try { localStorage.setItem('dom:apt', 'bild'); } catch {} }

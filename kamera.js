@@ -220,7 +220,7 @@ window.Kamera = (() => {
 
   /** Über „Teilen“ an DOM geschickte Datei (geraet.js): Bilder wie ein Foto, PDFs als Rechnung oder Partner-Angebot. */
   async function ausDatei({ data, mime = '', name = '' }) {
-    if (mime.startsWith('image/')) return verarbeiten(await resize(data, 2000, 'image/jpeg', 0.85));
+    if (mime.startsWith('image/')) return verarbeiten(await resize(data, 2000, 'image/jpeg', 0.85), { name });
     if (mime !== 'application/pdf') return toast('Diese Datei kann DOM nicht öffnen. Geht: PDF und Bilder.', 5000);
     const wohin = await sheet(`Geteilt: ${name || 'PDF'}`, [
       { label: 'Als Eingangsrechnung erfassen', sub: 'Die KI liest Betrag, Datum und Absender aus', icon: icon('euro'), value: 'rechnung' },
@@ -230,7 +230,19 @@ window.Kamera = (() => {
     if (wohin === 'angebot') return insAngebot(data, {}, 'application/pdf');
   }
 
-  async function verarbeiten(data, { gescannt = false } = {}) {
+  /** v159: mehrere Bilder auf einmal geteilt → einmal fragen: alle ins Projekt (Fotowelt) oder einzeln ansehen lassen. */
+  async function bilderGeteilt(dateien) {
+    const v = await sheet(`${dateien.length} Bilder geteilt`, [
+      { label: 'Alle ins Projekt (Bereich und Absender wählen)', sub: 'Baustellenfotos, DOM schlägt Projekt und Bereich vor', icon: icon('camera'), value: 'fw' },
+      { label: 'Einzeln ansehen lassen', sub: 'Rechnung, Visitenkarte, Anfrage …', icon: icon('file'), value: 'einzeln' }]);
+    if (!v) return;
+    if (v === 'einzeln') { for (const d of dateien) await ausDatei(d); return; }
+    const daten = []; for (const d of dateien) daten.push(await resize(d.data, 2000, 'image/jpeg', 0.85));
+    const r = await Fotowelt.zuordnen(daten, { quelle: 'geteilt', text: dateien.map((d) => d.name || '').join(' ') });
+    if (r) await Projekt.oeffnen(r.wid);
+  }
+  async function verarbeiten(data, opt = {}) {
+    const { gescannt = false } = opt;
     toast('Bild wird angesehen …', 15000);
     const e = await erkennen(data);
     $('#toast').hidden = true;
@@ -244,6 +256,7 @@ window.Kamera = (() => {
     const zuAuftrag = vorschlag || e.adresse ? (await auftraegeZu(e, vorschlag)).filter(([, t]) => t > 0).slice(0, 2).map(([x]) => x) : [];
     const sub = partnerZu(e.firma);
     const ziele = [
+      ...(!doc && window.Fotowelt ? [{ label: 'Ins Projekt (Bereich und Absender wählen)', sub: 'Baustellenfoto, DOM schlägt Projekt und Bereich vor', icon: icon('camera'), value: 'fw', art: e.art || 'foto' }] : []),
       { label: 'Als Eingangsrechnung erfassen', sub: 'Die KI liest Betrag, Datum und Absender aus', icon: icon('euro'), value: 'rechnung', art: 'rechnung' },
       { label: 'Positionen in ein Angebot übernehmen', sub: `${sub ? `Von ${sub.firma || sub.inhaber}, ` : ''}mit deinem Zuschlag`, icon: icon('wrench'), value: 'angebot', art: 'angebot' },
       ...zuAuftrag.map((x) => ({ label: `Zum Auftrag ${x.titel || x.customer || ''}`.trim(), sub: `${[x.customer, x.address].filter(Boolean).join(' · ')} · in „Bilder & Dokumentation“`, icon: icon('home'), value: 'w:' + x.id, art: 'dokument' })),
@@ -257,6 +270,7 @@ window.Kamera = (() => {
     const zurueck = () => switchTab(state.tab === 'einstellungen' ? 'kunden' : state.tab);
     if (wohin === 'rechnung') { switchTab('rechnungen'); return Finanzen.ausBild(data, () => switchTab('rechnungen')); }
     if (wohin === 'angebot') return insAngebot(data, e);
+    if (wohin === 'fw') { const r = await Fotowelt.zuordnen([data], { quelle: 'geteilt', text: opt.name || e.titel || '' }); if (r) await Projekt.oeffnen(r.wid); return; }
     if (wohin.startsWith('w:')) {
       const w = await kvGet('wohnung:' + wohin.slice(2));
       if (!w) return;
@@ -329,5 +343,5 @@ window.Kamera = (() => {
       };
     });
   }
-  return { start, scan, ausDatei, serie, anfrage, anfrageText, anfrageStart };
+  return { start, scan, ausDatei, bilderGeteilt, serie, anfrage, anfrageText, anfrageStart };
 })();

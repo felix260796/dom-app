@@ -286,6 +286,8 @@ window.Bilder = (() => {
   }
 
   // ---------- Mehrere Fotos hintereinander ----------
+  /** v159: Absender und Quelle für Fotos, die in DOM gemacht oder aus der eigenen Mediathek gewählt werden. */
+  const eigen = () => { const von = window.Fotowelt?.vonIch?.(); return { quelle: 'kamera', ...(von ? { von } : {}) }; };
   const fotoOrdner = () => vorgabeText('ordnerFotos', { datum: new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) }).trim() || 'Fotos';
   /** Kamera öffnen und beliebig viele Fotos nacheinander machen (Kamera.serie). Jedes Foto wird sofort gespeichert:
    * in den Ordner ordnerId, sonst in den Ordner ordnerName (Standard: Vorgabe „ordnerFotos“, wird bei Bedarf angelegt).
@@ -308,7 +310,7 @@ window.Bilder = (() => {
     for (const r of roh) {
       const data = await resize(r, 1600, 'image/jpeg', 0.8), id = uid();
       await kvSet('bild:' + id, data);
-      dd.bilder.push({ id, t: Date.now(), ordner: o.id, projektId, ...(bereichId ? { bereichId } : {}), text: '', thumb: await resize(data, 320, 'image/jpeg', 0.7) });
+      dd.bilder.push({ id, t: Date.now(), ordner: o.id, projektId, ...(bereichId ? { bereichId } : {}), ...eigen(), text: '', thumb: await resize(data, 320, 'image/jpeg', 0.7) });
       if (Array.isArray(ids)) ids.push(id); // v155: wer die IDs braucht (z. B. Fotos eines Mangels), gibt eine Liste mit
     }
     await speichern(kundeId, objektId, dd);
@@ -326,7 +328,7 @@ window.Bilder = (() => {
       if (!o) { o = { id: uid(), name: nm, projektId }; dd.ordner.push(o); }
       const id = uid();
       await kvSet('bild:' + id, data);
-      dd.bilder.push({ id, t: Date.now(), ordner: o.id, projektId, ...(bereichId ? { bereichId } : {}), text: '', thumb: await resize(data, 320, 'image/jpeg', 0.7) });
+      dd.bilder.push({ id, t: Date.now(), ordner: o.id, projektId, ...(bereichId ? { bereichId } : {}), ...eigen(), text: '', thumb: await resize(data, 320, 'image/jpeg', 0.7) });
       await speichern(kundeId, objektId, dd);
       if (Array.isArray(ids)) ids.push(id);
       wo = o.name;
@@ -436,14 +438,14 @@ window.Bilder = (() => {
   }
 
   /** Ein fertiges Bild in einen Ordner legen (Ordner wird angelegt, wenn es ihn noch nicht gibt). Für die Kamera oben. */
-  async function ablegen(kid, oid, data, ordnerName, projektId = '', { ordnerId = '', text = '', zeichnung, bildId = '', masstab = 0 } = {}) {
+  async function ablegen(kid, oid, data, ordnerName, projektId = '', { ordnerId = '', text = '', zeichnung, bildId = '', masstab = 0, extra = null } = {}) {
     const dd = await laden(kid, oid);
     let o = ordnerId ? dd.ordner.find((x) => x.id === ordnerId) : dd.ordner.find((x) => x.name === ordnerName && (x.projektId || '') === projektId);
     if (!o) { o = { id: uid(), name: ordnerName, projektId }; dd.ordner.push(o); }
     const id = bildId || uid();
     await kvSet('bild:' + id, data);
     // masstab: Bildpunkte je Meter (Grundriss aus dem Raumscan), dann gibt es beim Zeichnen das Werkzeug „Maß“
-    dd.bilder.push({ id, t: Date.now(), ordner: o.id, projektId, text, thumb: await resize(data, 320, 'image/jpeg', 0.7), ...(zeichnung ? { zeichnung } : {}), ...(masstab ? { masstab } : {}) });
+    dd.bilder.push({ id, t: Date.now(), ordner: o.id, projektId, text, thumb: await resize(data, 320, 'image/jpeg', 0.7), ...(zeichnung ? { zeichnung } : {}), ...(masstab ? { masstab } : {}), ...(extra || {}) }); // v159: extra = { bereichId, von, quelle, t }
     await speichern(kid, oid, dd);
     return o;
   }

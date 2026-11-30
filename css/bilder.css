@@ -77,3 +77,23 @@
 .zv-f [data-f].on { box-shadow: 0 0 0 3px #0d1622, 0 0 0 6px #fff; }
 .zv-luft { flex: 1; }
 @media (min-width: 700px) { .zv-bar { flex-direction: row; align-items: center; justify-content: space-between; } }
+
+/* ---------- Fotowelt je Bereich, Vorher/Nachher, Zwischenstand (v159) ---------- */
+.fw-g { margin-top: 10px; padding: 12px; }
+.fw-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.fw-paar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.fw-pb { display: flex; flex-direction: column; gap: 4px; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--soft); text-align: left; font: inherit; color: inherit; }
+.fw-pb img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
+.fw-pb span { padding: 4px 8px 6px; font-size: 13px; }
+.fw-pb.leer { aspect-ratio: 4 / 3; align-items: center; justify-content: center; text-align: center; color: var(--muted); }
+.fw-r { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.fw-t { position: relative; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--soft); aspect-ratio: 1; font: inherit; color: inherit; }
+.fw-t img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fw-c { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 5px; font-size: 11px; line-height: 1.3; color: #fff; background: linear-gradient(transparent, rgba(0, 0, 0, .65)); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fw-m { position: absolute; top: 4px; left: 4px; font-style: normal; font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 6px; background: var(--navy); color: #fff; }
+.fw-t.mehr { display: flex; align-items: center; justify-content: center; font-weight: 600; color: var(--navy); }
+.zs-r .fw-t { opacity: .55; }
+.zs-r .fw-t.on { opacity: 1; outline: 3px solid var(--navy); outline-offset: -3px; }
+.fw-vor { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.fw-vor img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; }
+.fw-sheet select, .fw-sheet input { width: 100%; }

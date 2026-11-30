@@ -303,6 +303,7 @@ window.Projekt = (() => {
       if (window.Tagebuch && $('#wTb')) Tagebuch.abschnitt($('#wTb'), w, list, zurueckBs).catch((e) => console.warn('Bautagebuch', e)); // v156
       if ($('#wBsFoto')) $('#wBsFoto').onclick = async () => { const ids = await Maengel.fotosHolen(w, list, { ordner: 'ordnerFotos' }); if (ids.length) { const y = window.scrollY; await view(); window.scrollTo(0, y); } };
     }
+    if (window.Fotowelt && $('#wFotowelt')) Fotowelt.abschnitt($('#wFotowelt'), w, list, async () => { await view(); const e = $('#wFotoSec'); if (e) e.scrollIntoView(); }).catch((e) => console.warn('Fotowelt', e)); // v159
     if (window.Rundgang && $('#wRundgang')) Rundgang.binden($('#wRundgang'), w); // v157: Knopf „Baustelle“, Baubegehung
     if (k && $('#wTermine')) window.Kalender?.abschnitt($('#wTermine'), { kundeId: k.id, objektId: w.objektId, projektId: w.id, zurueck: () => view() });
     const setzen = async (v, opt = {}) => {
@@ -682,6 +683,7 @@ window.Projekt = (() => {
       <div id="wTb"></div>
       ${k ? `<div id="wFotoSec"><div class="sec-h"><h2>Fotos</h2>${nFotos ? `<span class="count">${nFotos}</span>` : ''}</div>
         <button class="notice plain" data-bilder>${icon('camera')}<span><b>Fotos und Dokumente</b> · ${nFotos ? `${nFotos} ${nFotos === 1 ? 'Bild' : 'Bilder'}` : 'Baustelle fotografieren'}, gleicher Ordner wie beim Kunden</span>${icon('chevron')}</button>
+        <div id="wFotowelt"></div>
         <button type="button" class="btn secondary small" id="wBsFoto" style="margin-top:8px">${icon('camera')} ${window.Tabelle?.istBuero?.() ? 'Fotos hinzufügen' : 'Fotos machen'}</button></div>` : ''}
       <div id="wBau"></div>
       <div id="wNt"></div>
