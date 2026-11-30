@@ -861,7 +861,7 @@ window.Kunden = (() => {
       for (const x of idx) {
         const w = await kvGet('wohnung:' + x.id);
         for (const rid of w?.rooms || []) { await kvDel('project:' + rid); Projekt.forget(rid); }
-        for (const id of w?.angebote || []) await kvDel('angebot:' + id);
+        for (const id of [...(w?.angebote || []), ...(w?.nachtragAngebote || [])]) await kvDel('angebot:' + id);
         await kvDel('wohnung:' + x.id);
       }
       if (idx.length) await kvSet('projectIndex', (await projectIndex()).filter((x) => x.kundeId !== k.id));

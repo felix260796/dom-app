@@ -327,6 +327,8 @@ const Angebot = (() => {
     for (const b of d.bilder) if (ids.includes(b.id)) out.set(b.id, b.thumb);
     return out;
   }
+  /** v156: Position wird nach Aufwand abgerechnet (Stunden aus dem Bautagebuch, tagebuch.js). */
+  const stdAuto = (x) => x.stunden === true || (x.stunden !== false && pos(x.nr)?.gewerk === 'Stundenlohn');
   function posDetails(x, titel = '') {
     return new Promise(async (res) => {
       const bilder = (x.bilder || []).map((b) => ({ ...b })), th = await bildThumbs(bilder.map((b) => b.id));
@@ -342,6 +344,7 @@ const Angebot = (() => {
         <label>Untertitel (Gewerk)</label>
         <select id="pdGewerk"><option value="">automatisch: ${esc(untertitelName(gAuto))}</option>${gewerkListe([x.gewerk]).map((g) => `<option value="${esc(g)}" ${x.gewerk === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}<option value="__neu">Eigener Untertitel …</option></select>
         <input type="text" id="pdGewerkNeu" placeholder="Name des Untertitels, z. B. Trockenbau" hidden autocomplete="off">
+        <label class="chk"><input type="checkbox" id="pdStd" ${stdAuto(x) ? 'checked' : ''}> Stundenlohn nach Aufwand (Stunden aus dem Bautagebuch)</label>
         <label>Langtext (steht im Angebot unter der Leistung)</label>
         <textarea id="pdLang" data-frei rows="4" placeholder="Genaue Beschreibung, z. B. Fabrikat, Ausführung">${esc(x.lang || '')}</textarea>
         <label>Lohnanteil in % (für § 35a)</label>
@@ -356,7 +359,10 @@ const Angebot = (() => {
         const lohn = $('#pdLohn', bg).value.trim().replace('%', '').trim();
         const gw0 = $('#pdGewerk', bg).value, gw = (gw0 === '__neu' ? $('#pdGewerkNeu', bg).value : gw0).trim();
         const bNeu = JSON.stringify(bilder) !== JSON.stringify(x.bilder || []);
-        const neu = bNeu || art !== (x.art || '') || lang !== (x.lang || '') || notiz !== (x.notiz || '') || lohn !== String(x.lohnP ?? '') || gw !== (x.gewerk || '');
+        // v156: Stundenlohn nach Aufwand (x.stunden), Preisliste-Gewerk „Stundenlohn“ gilt ohne Angabe als ja
+        const std = $('#pdStd', bg).checked, stdVorher = stdAuto(x), stdStd = pos(x.nr)?.gewerk === 'Stundenlohn';
+        if (std !== stdVorher) { if (std === stdStd) delete x.stunden; else x.stunden = std; if (std && x.frei && !x.frei.einheit) x.frei.einheit = 'Std.'; }
+        const neu = bNeu || std !== stdVorher || art !== (x.art || '') || lang !== (x.lang || '') || notiz !== (x.notiz || '') || lohn !== String(x.lohnP ?? '') || gw !== (x.gewerk || '');
         if (gw) x.gewerk = gw; else delete x.gewerk;
         if (bilder.length) x.bilder = bilder; else delete x.bilder;
         if (lohn !== '' && Number.isFinite(parseFloat(lohn.replace(',', '.')))) x.lohnP = lohn; else delete x.lohnP;
@@ -731,7 +737,8 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
     init(p);
     // Zurück führt immer dorthin, woher man kam: aus dem Angebotsablauf zurück dorthin, sonst in den Raum
     const ausProjekt = state.angebotAusProjekt && state.wohnung;
-    const zurueck = () => { if (ausProjekt) { state.angebotAusProjekt = false; state.project = null; return Projekt.view(); } viewProjekt(); };
+    const zurueck = () => { if (state.angebotZurueck) { const f = state.angebotZurueck; state.angebotZurueck = null; state.angebotAusProjekt = false; state.project = null; return f(); } // v160: aus dem Nachtrag
+      if (ausProjekt) { state.angebotAusProjekt = false; state.project = null; return Projekt.view(); } viewProjekt(); };
     header(`Angebot ${p.room || ''}`.trim(), p.customer || '', { label: 'Zurück', fn: zurueck });
     main().innerHTML = `
       <div class="seg">${[['angebot', 'Positionen'], ['aufmass', 'Maße'], ['material', 'Material']].map(([k, l]) => `<button data-atab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -1158,7 +1165,7 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
     if ($('#aDar')) $('#aDar').onchange = async (e) => { if (e.target.value) A.darstellung = e.target.value; else delete A.darstellung; await saveProject(p); };
     $$('[data-utdar]', body).forEach((el) => (el.onchange = async () => { A.darstellungGewerk ??= {}; if (el.value) A.darstellungGewerk[el.dataset.utdar] = el.value; else delete A.darstellungGewerk[el.dataset.utdar]; if (!Object.keys(A.darstellungGewerk).length) delete A.darstellungGewerk; await saveProject(p); }));
     $$('[data-utp]', body).forEach((b) => (b.onclick = async () => { if (await posDetails(A.positionen[+b.dataset.utp])) { A.geaendert = true; neu(); } }));
-    if ($('#aFertig')) $('#aFertig').onclick = async () => { await saveProject(p); state.angebotAusProjekt = false; state.project = null; Projekt.view(); window.scrollTo(0, 0); };
+    if ($('#aFertig')) $('#aFertig').onclick = async () => { await saveProject(p); state.angebotAusProjekt = false; state.project = null; if (state.angebotZurueck) { const f = state.angebotZurueck; state.angebotZurueck = null; return f(); } Projekt.view(); window.scrollTo(0, 0); };
     if ($('#aPdf')) $('#aPdf').onclick = async () => { if (!summen(A.positionen, A.kalk).zeilen.length) return toast('Bitte zuerst Mengen eintragen.');
       const W0 = p.wohnungId && (state.wohnung?.id === p.wohnungId ? state.wohnung : await kvGet('wohnung:' + p.wohnungId));
       if (W0 && window.Projekt?._intern?.versandPruefen && !(await Projekt._intern.versandPruefen(W0, [p]))) return; teilePdf(p).catch((e) => toast('PDF-Fehler: ' + e.message, 5000)); };
@@ -1265,17 +1272,21 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
     const bauvorhaben = p.address && post && !adr.join(', ').toLowerCase().includes(Kunden.einzeilig(p.address).toLowerCase()) ? Kunden.einzeilig(p.address) : '';
     adr.forEach((l, i) => t(l, M, 55 + i * 5));
     doc.setFontSize(9);
-    const meta = [[ab ? 'Zu Angebot Nr.' : 'Angebot Nr.', nrText], ...(kd?.nr ? [['Kunden-Nr.', kd.nr]] : []), ...(p.projektNr ? [['Projekt-Nr.', p.projektNr]] : []), ['Datum', fmtDate(heute)], ...(ab ? [] : [['Gültig bis', fmtDate(gueltig)]]), ['Ansprechpartner', ansprVon(A)], ['Telefon', E.telefon], ['E-Mail', E.email]];
+    const meta = [[ab ? 'Zu Angebot Nr.' : ent?.art === 'nachtrag' ? 'Nachtrag Nr.' : 'Angebot Nr.', nrText], ...(kd?.nr ? [['Kunden-Nr.', kd.nr]] : []), ...(p.projektNr ? [['Projekt-Nr.', p.projektNr]] : []), ['Datum', fmtDate(heute)], ...(ab ? [] : [['Gültig bis', fmtDate(gueltig)]]), ['Ansprechpartner', ansprVon(A)], ['Telefon', E.telefon], ['E-Mail', E.email]];
     // Projekt des Angebots (Texte, Betreff = Projektname)
     const WA = p.wohnungId && (state.wohnung?.id === p.wohnungId ? state.wohnung : await kvGet('wohnung:' + p.wohnungId));
     let my = 52;
     for (const [k, v] of meta) { doc.setTextColor(120); t(k, 128, my); doc.setTextColor(30); const lines = doc.splitTextToSize(String(v), R - 158); t(lines, 158, my); my += 4.6 * lines.length; }
     y = Math.max(92, my + 8);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(...NAVY);
-    const titel = doc.splitTextToSize((ab ? 'Auftragsbestätigung: ' : 'Angebot: ') + (String(WA?.titel || '').trim() || A.titel || titelDefault(p, pk)), R - M); t(titel, M, y); y += 6 * titel.length + 3;
+    const ntT = !ab && ent?.art === 'nachtrag'; // v160: Nachtrag als Angebot
+    const titel = doc.splitTextToSize((ab ? 'Auftragsbestätigung: ' : ntT ? 'Nachtrag: ' : 'Angebot: ') + ((ntT && String(ent.titel || '').trim()) || String(WA?.titel || '').trim() || A.titel || titelDefault(p, pk)), R - M); t(titel, M, y); y += 6 * titel.length + 3;
     if (bauvorhaben) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(110); t('Bauvorhaben: ' + bauvorhaben, M, y - 1); y += 5; }
     // Runde 15 (A3): neue Fassung „Ersetzt Angebot … vom …“, Alternative „Alternative zu Angebot …“
-    const bezug = ab || !ent ? '' : ent.ersetzt?.nr ? (() => { const f = (ent.fassungen || []).find((x) => x.nr === ent.ersetzt.nr); const d = f?.gesendetAm ? new Date(f.gesendetAm + 'T12:00') : ent.ersetzt.t ? new Date(ent.ersetzt.t) : null; return `Ersetzt Angebot ${ent.ersetzt.nr}${d ? ' vom ' + fmtDate(d) : ''}`; })()
+    const ntBezug = ntT ? (() => { const z = window.AngebotDaten.listeSync(WA).find((x) => x.id === ent.zuId); if (!z) return 'Nachtrag zum Auftrag';
+      const f = (z.fassungen || []).find((x) => x.buchstabe === z.buchstabe), gd = f?.gesendetAm || z.versendetAm;
+      return `Nachtrag zu Angebot ${window.AngebotDaten.nr(z, WA)}${gd ? ' vom ' + fmtDate(new Date(String(gd).slice(0, 10) + 'T12:00')) : ''}${ent.ersetzt?.nr ? ` (ersetzt Nachtrag ${ent.ersetzt.nr})` : ''}`; })() : '';
+    const bezug = ntBezug ? ntBezug : ab || !ent ? '' : ent.ersetzt?.nr ? (() => { const f = (ent.fassungen || []).find((x) => x.nr === ent.ersetzt.nr); const d = f?.gesendetAm ? new Date(f.gesendetAm + 'T12:00') : ent.ersetzt.t ? new Date(ent.ersetzt.t) : null; return `Ersetzt Angebot ${ent.ersetzt.nr}${d ? ' vom ' + fmtDate(d) : ''}`; })()
       : ent.art === 'alternative' && ent.zuId ? (() => { const z = window.AngebotDaten.listeSync(WA).find((x) => x.id === ent.zuId); return z ? `Alternative zu Angebot ${window.AngebotDaten.nr(z, WA)}` : ''; })() : '';
     if (bezug) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(110); t(bezug, M, y - 1); y += 5; }
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(30);
@@ -1283,7 +1294,7 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
     // Textfelder (Wunsch Felix): frei festlegbar in den Einstellungen, je Auftrag anpassbar (w.angebotTexte)
     // Abgewählte Bausteine (b.aus, im Büro abgehakt) stehen nicht im PDF
     // P7: DOM nimmt nur Bausteine, die zu Kundenart und Preisart passen (b.gilt); leere Bausteine (z. B. Rechtstext noch nicht eingetragen) fallen weg
-    const KX = { art: kd?.art || (privatArt(kd) ? 'privat' : 'firma'), ep: S.zeilen.some((z) => z.zaehlt !== false && !PAUSCHAL.test(z.it?.einheit || '')) || !S.zeilen.length, psch: S.zeilen.some((z) => z.zaehlt !== false && PAUSCHAL.test(z.it?.einheit || '')) };
+    const KX = { art: kd?.art || (privatArt(kd) ? 'privat' : 'firma'), ep: S.zeilen.some((z) => z.zaehlt !== false && !PAUSCHAL.test(z.it?.einheit || '')) || !S.zeilen.length, psch: S.zeilen.some((z) => z.zaehlt !== false && PAUSCHAL.test(z.it?.einheit || '')), bindung: bindungVon(WA, ent || null) };
     const B = texteFuer(WA).filter((b) => !b.aus && passt(b, KX) && (b.fest || String(b.text || '').trim()));
     const VOR = ab ? [{ titel: '', text: vorgabe('abEinleitung') }] : B.filter((x) => x.wo === 'vor');
     const SK = skontoVon(WA, S.brutto);
@@ -1605,12 +1616,38 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
   // b.gilt = { kunde: ['privat'|'firma'|'weg'] (leer = alle), preis: '' | 'ep' | 'pauschale' }: DOM wählt danach selbst aus.
   // Rechtstexte (Widerruf) bleiben leer, bis Felix sie geprüft einträgt; leere Bausteine stehen nicht im PDF.
   const PLAN_TEXT = 'Planungs- und Statikleistungen sowie Genehmigungen sind nicht enthalten.';
+  // v151 (Runde 19, A2): bindend (Kalkulation sicher, Baustein „Preisbindung“) oder freibleibend (unsicher). Platzhalter-Text, Felix lässt ihn prüfen.
+  const FREIB_TEXT = 'Dieses Angebot ist freibleibend. Der Vertrag kommt erst mit unserer schriftlichen Auftragsbestätigung zustande.';
+  const BINDUNG = [['bindend', 'sicher: Angebot bindend'], ['freibleibend', 'unsicher: freibleibend']];
+  const bindungStd = () => (vorgabe('angebotBindung') === 'freibleibend' ? 'freibleibend' : 'bindend');
+  /** Bindung eines Angebots: a.bindung (am Angebot gewählt), sonst Vorgabe angebotBindung. */
+  function bindungVon(w, a) {
+    const e = a || window.AngebotDaten?.aktivSync?.(w);
+    return e?.bindung === 'freibleibend' || e?.bindung === 'bindend' ? e.bindung : bindungStd();
+  }
+  async function bindungSetzen(w, v, a) {
+    const e = a || window.AngebotDaten?.aktivSync?.(w); if (!e) return;
+    e.bindung = v === 'freibleibend' ? 'freibleibend' : 'bindend';
+    await window.AngebotDaten.speichern(e);
+  }
+  const bindungOptionen = (v) => BINDUNG.map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${n}</option>`).join('');
+  /** Bausteine „Preisbindung“ (nur bindend) und „Freibleibendes Angebot“ einmal in eigene Listen einfügen. */
+  function bindungEinfuegen(l) {
+    const pb = l.find((x) => x.id === 'preisb') || l.find((x) => /preisbindung/i.test(x.titel || ''));
+    if (pb && !pb.gilt?.bindung) pb.gilt = { kunde: pb.gilt?.kunde || [], preis: pb.gilt?.preis || '', bindung: 'bindend' };
+    if (!l.some((x) => x.id === 'freib')) {
+      const b = { id: 'freib', wo: 'nach', titel: 'Freibleibendes Angebot', gilt: { kunde: [], preis: '', bindung: 'freibleibend' }, text: FREIB_TEXT };
+      const i = pb ? l.indexOf(pb) : -1;
+      if (i >= 0) l.splice(i + 1, 0, b); else { const j = l.findIndex((x) => x.fest); if (j >= 0) l.splice(j, 0, b); else l.push(b); }
+    }
+  }
   const BAUSTEIN_STD = (E) => [
     { id: 'einl', wo: 'vor', titel: '', text: 'vielen Dank für das angenehme Gespräch. Gerne bieten wir Ihnen folgende Leistungen an:' },
     { id: 'nicht', wo: 'nach', titel: 'Nicht enthalten', text: [E.textLeistung, E.textBauseits].filter(Boolean).join('\n\n') },
     { id: 'plan', wo: 'nach', titel: 'Planung und Statik', aus: true, text: PLAN_TEXT },
     { id: 'ausf', wo: 'nach', titel: 'Ausführung', text: 'Ausführungszeitraum: {zeitraum}.' },
-    { id: 'preisb', wo: 'nach', titel: 'Preisbindung', text: 'An dieses Angebot halten wir uns bis zum {gueltig} gebunden.' },
+    { id: 'preisb', wo: 'nach', titel: 'Preisbindung', gilt: { kunde: [], preis: '', bindung: 'bindend' }, text: 'An dieses Angebot halten wir uns bis zum {gueltig} gebunden.' },
+    { id: 'freib', wo: 'nach', titel: 'Freibleibendes Angebot', gilt: { kunde: [], preis: '', bindung: 'freibleibend' }, text: FREIB_TEXT },
     { id: 'abr', wo: 'nach', titel: 'Abrechnung', gilt: { kunde: [], preis: 'ep' }, text: ['Alle Preise verstehen sich als Festpreise je Einheit; abgerechnet wird nach tatsächlichem Aufmaß.', 'Nicht vorhersehbare Mehrarbeiten (z. B. schlechter Untergrund, Schadstoffe) werden nach Absprache gesondert berechnet.'].join('\n\n') },
     { id: 'abrP', wo: 'nach', titel: 'Pauschalpreise', gilt: { kunde: [], preis: 'pauschale' }, text: 'Pauschalpreise gelten für den beschriebenen Leistungsumfang. Nicht vorhersehbare Mehrarbeiten werden nach Absprache gesondert berechnet.' },
     { id: 'zahl', wo: 'nach', titel: 'Zahlungsbedingungen', text: '{zahlungsplan}\n\nRechnungen sind innerhalb von {zahlungsziel} Tagen nach Zugang zahlbar. {skonto}' },
@@ -1622,7 +1659,8 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
   /** Für welchen Kunden und welche Preisart gilt ein Baustein? Text für die Anzeige, '' = immer. */
   function giltText(b) {
     const k = b.gilt?.kunde || [], p = b.gilt?.preis || '';
-    return [k.length && k.length < 3 ? 'nur ' + k.map((x) => KUNDEN_ARTEN.find((a) => a[0] === x)?.[1] || x).join(' und ') : '', p ? PREIS_ARTEN.find((a) => a[0] === p)?.[1] : ''].filter(Boolean).join(', ');
+    const bd = b.gilt?.bindung || '';
+    return [k.length && k.length < 3 ? 'nur ' + k.map((x) => KUNDEN_ARTEN.find((a) => a[0] === x)?.[1] || x).join(' und ') : '', p ? PREIS_ARTEN.find((a) => a[0] === p)?.[1] : '', bd ? (bd === 'bindend' ? 'nur bindende Angebote' : 'nur freibleibende Angebote') : ''].filter(Boolean).join(', ');
   }
   const PAUSCHAL = /^(pauschal|psch|pauschale)\.?$/i;
   /** Kontext eines Angebots: Kundenart und welche Preisarten vorkommen. */
@@ -1630,7 +1668,7 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
     const kd = w?.kundeId ? window.Kunden?.byId?.(w.kundeId) : null;
     const art = kd?.art || (privatArt(kd) ? 'privat' : 'firma');
     const eh = raeume.flatMap((r) => r?.angebot?.positionen || []).filter((x) => !NICHT_SUMME.includes(x.art)).map((x) => x.frei?.einheit || pos(x.nr)?.einheit || '');
-    return { art, ep: !eh.length || eh.some((e) => !PAUSCHAL.test(e)), psch: eh.some((e) => PAUSCHAL.test(e)) };
+    return { art, ep: !eh.length || eh.some((e) => !PAUSCHAL.test(e)), psch: eh.some((e) => PAUSCHAL.test(e)), bindung: bindungVon(w) };
   }
   /** Passt der Baustein zu diesem Angebot? Feste Bausteine immer. */
   function passt(b, ctx) {
@@ -1639,6 +1677,8 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
     if (k.length && !k.includes(ctx.art)) return false;
     if (p === 'ep' && !ctx.ep) return false;
     if (p === 'pauschale' && !ctx.psch) return false;
+    const bd = b.gilt?.bindung || '';
+    if (bd && bd !== (ctx.bindung || bindungStd())) return false; // v151: bindend/freibleibend
     return true;
   }
   /** Zahlungsplan als Satz aus dem Abschlagsplan des Vorgangs (sonst Einstellungen). */
@@ -1685,6 +1725,7 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
     if (Array.isArray(S.textbausteine) && S.textbausteine.length) {
       // P8: neuer Baustein „Planung und Statik“ (aus) einmal in eigene Listen einfügen, hinter „Nicht enthalten“
       if (!S.bausteinPlan) { S.bausteinPlan = 1; planEinfuegen(S.textbausteine, true); saveSettings(); }
+      if (!S.bausteinBindung) { S.bausteinBindung = 1; bindungEinfuegen(S.textbausteine); saveSettings(); } // v151
       return S.textbausteine;
     }
     if (Array.isArray(E.bausteine) && E.bausteine.length) { S.textbausteine = E.bausteine; saveSettings(); return S.textbausteine; }
@@ -1744,7 +1785,8 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
           <textarea data-txf="text" rows="${Math.min(12, Math.max(3, Math.ceil(String(b.text || '').length / 42) + String(b.text || '').split('\n').length - 1))}" placeholder="Text">${esc(b.text || '')}</textarea>
           <select data-txf="wo" aria-label="Wo im Angebot"><option value="vor" ${b.wo === 'vor' ? 'selected' : ''}>Steht vor den Positionen</option><option value="nach" ${b.wo !== 'vor' ? 'selected' : ''}>Steht nach den Positionen</option></select>
           ${gilt ? `<div class="tx-gilt"><span>Gilt für</span>${KUNDEN_ARTEN.map(([k, n]) => `<button type="button" class="qchip ${!(b.gilt?.kunde || []).length || b.gilt.kunde.includes(k) ? 'on' : ''}" data-txgk="${k}">${n}</button>`).join('')}
-            <select data-txgp aria-label="Preisart">${PREIS_ARTEN.map(([v, n]) => `<option value="${v}" ${(b.gilt?.preis || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}</div>`;
+            <select data-txgp aria-label="Preisart">${PREIS_ARTEN.map(([v, n]) => `<option value="${v}" ${(b.gilt?.preis || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+            <select data-txgb aria-label="Bindung">${[['', 'bindend und freibleibend'], ['bindend', 'nur bindende Angebote'], ['freibleibend', 'nur freibleibende Angebote']].map(([v, n]) => `<option value="${v}" ${(b.gilt?.bindung || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}</div>`;
       main().innerHTML = `<p class="hint" style="margin-top:0">${esc(hinweis || 'Jedes Textfeld hat eine Überschrift und einen Text. Ohne Überschrift steht nur der Text da. Eine Leerzeile beginnt einen neuen Absatz. Platzhalter: {zeitraum} Ausführungszeitraum, {gueltig} gültig bis, {nr} Angebotsnummer, {kunde} Kunde, {brutto} Gesamtsumme, {skonto} Satz zum Skonto (leer ohne Skonto), {skontobetrag}, {zahlbetrag}.')}</p>
         ${[['vor', 'Vor den Positionen'], ['nach', 'Nach den Positionen']].map(([wo, n]) => `<div class="sec-h"><h2>${n}</h2></div>
           ${liste.map((b, i) => [b, i]).filter(([b]) => (b.wo === 'vor') === (wo === 'vor')).map(([b, i]) => karte(b, i)).join('') || '<p class="hint">Noch kein Textfeld.</p>'}
@@ -1761,6 +1803,7 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
           await speichern(); const y = window.scrollY; zeichne(); window.scrollTo(0, y);
         }));
         const gp = $('[data-txgp]', card); if (gp) gp.onchange = async () => { b.gilt = { ...(b.gilt || { kunde: [] }), preis: gp.value }; await speichern(); };
+        const gb = $('[data-txgb]', card); if (gb) gb.onchange = async () => { const g = { ...(b.gilt || { kunde: [], preis: '' }) }; if (gb.value) g.bindung = gb.value; else delete g.bindung; b.gilt = g; await speichern(); };
         $$('[data-txf]', card).forEach((el) => {
           el.oninput = () => { b[el.dataset.txf] = el.value; sichern(); };
           if (el.dataset.txf === 'wo') el.onchange = async () => { b.wo = el.value; await speichern(); zeichne(); };
@@ -1812,7 +1855,7 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
     const S = state.settings, eigen = Array.isArray(S.textbausteine) && S.textbausteine.length;
     const liste = eigen ? mitFest(stdListe()) : mitFest(stdListe().map((b) => ({ ...b })));
     textEditor({ titel: 'Textbausteine', sub: 'Standard für jedes neue Angebot', liste, zurueck, gilt: true,
-      hinweis: 'Aufbau des Angebots: Einleitung, Positionen, dann die Texte nach den Positionen (z. B. Nicht enthalten, Preisbindung, Zahlungsbedingungen, Gewährleistung), Gruß mit Unterschrift, Auftragserteilung. Bei „Gilt für“ legst du fest, bei welchen Kunden und Preisarten DOM einen Text von selbst nimmt. Platzhalter: {zeitraum}, {gueltig}, {nr}, {kunde}, {brutto}, {zahlungsplan}, {zahlungsziel}, {skonto}, {skontobetrag}, {zahlbetrag}. Rechtstexte (Widerruf) bitte prüfen lassen und erst dann eintragen.',
+      hinweis: 'Aufbau des Angebots: Einleitung, Positionen, dann die Texte nach den Positionen (z. B. Nicht enthalten, Preisbindung, Zahlungsbedingungen, Gewährleistung), Gruß mit Unterschrift, Auftragserteilung. Bei „Gilt für“ legst du fest, bei welchen Kunden und Preisarten DOM einen Text von selbst nimmt. Platzhalter: {zeitraum}, {gueltig}, {nr}, {kunde}, {brutto}, {zahlungsplan}, {zahlungsziel}, {skonto}, {skontobetrag}, {zahlbetrag}. Rechtstexte (Widerruf) bitte prüfen lassen und erst dann eintragen. „Preisbindung“ steht nur in bindenden, „Freibleibendes Angebot“ nur in freibleibenden Angeboten (Kalkulation sicher/unsicher in der Prüfung vor dem Versand); beide Texte sind Platzhalter, bitte prüfen lassen.',
       speichern: async () => { S.textbausteine = liste; await saveSettings(); },
       std: { label: 'Auf die ursprünglichen Texte zurücksetzen', fn: async () => { if (!confirm('Alle Textbausteine auf die ursprünglichen Texte zurücksetzen?')) return; delete S.textbausteine; delete E.bausteine; await saveSettings(); await kvSet('preisliste', PL); texteEinstellungen(zurueck); } } });
   }
@@ -2068,6 +2111,6 @@ Gib Länge (längere Seite) und Breite der Grundfläche, Raumhöhe, Anzahl und G
     $('#vReset').onclick = async () => { if (!loeschFrage('Alle Paket-Vorlagen zurücksetzen?')) return; await kvDel('angebotVorlagen'); VORL = null; vorlagenView(pkgId, grp); };
   }
 
-  return { projektKarte, ansicht, einstellungenKarte, _intern: { vorlageMerken, vorlageVorschlaege, vorlageAntwort, bildWaehlen, texteEigen, texteSpeichern, versandMeta, DARST, darstAngebot, darstOptionen, darstSetzen, UT_SONST, untertitelVon, untertitelName, gruppenNachGewerk, untertitelZeigen, untertitelInfo, gewerkListe, darstGewerkOptionen, lohnSchaetzung, ekVon, vkVon, gewerkVon, planEinfuegen, firmaSetzen, FIRMA_KEYS, kontextFuer, passt, giltText, zahlungsplanText, vzTeil, privatArt, skontoVon, posDetails, preisHinweis, artText, NICHT_SUMME, init, gruppe, materialliste, uebernimmSchaetzung, masse, rechne, erzeuge, summen, bauzeit, ep, lohnEp, preisliste, vorlagen, neuerRaum, baueAngebotPdf, importExcel, naechsteNummer, mailText, bausteine, textEditor, texteAuftrag, texteEinstellungen, subUebernehmen, ansprechpartner, ansprVon, einePerson, texteFuer, anredeDefault, einstellungen: () => PL.einstellungen, kalkSetzen, kalkNorm, kalkWert, kalkFeld, satz } };
+  return { projektKarte, ansicht, einstellungenKarte, _intern: { BINDUNG, bindungVon, bindungSetzen, bindungOptionen, bindungEinfuegen, vorlageMerken, vorlageVorschlaege, vorlageAntwort, bildWaehlen, texteEigen, texteSpeichern, versandMeta, DARST, darstAngebot, darstOptionen, darstSetzen, UT_SONST, untertitelVon, untertitelName, gruppenNachGewerk, untertitelZeigen, untertitelInfo, gewerkListe, darstGewerkOptionen, lohnSchaetzung, ekVon, vkVon, gewerkVon, planEinfuegen, firmaSetzen, FIRMA_KEYS, kontextFuer, passt, giltText, zahlungsplanText, vzTeil, privatArt, skontoVon, posDetails, preisHinweis, artText, NICHT_SUMME, init, gruppe, materialliste, uebernimmSchaetzung, masse, rechne, erzeuge, summen, bauzeit, ep, lohnEp, preisliste, vorlagen, neuerRaum, baueAngebotPdf, importExcel, naechsteNummer, mailText, bausteine, textEditor, texteAuftrag, texteEinstellungen, subUebernehmen, ansprechpartner, ansprVon, einePerson, texteFuer, anredeDefault, einstellungen: () => PL.einstellungen, kalkSetzen, kalkNorm, kalkWert, kalkFeld, satz } };
 })();
 window.Angebot = Angebot;

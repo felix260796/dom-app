@@ -11,6 +11,7 @@ window.Kalender = (() => {
   const ARTEN = [
     ['kunde', 'Kundentermine', '#1e3550'],
     ['baustelle', 'Baustelle', '#b8862f'],
+    ['begehung', 'Baubegehung', '#8a5a2b'], // v157: Rundgang mit Merkliste und Aufnahme (rundgang.js), braucht ein Projekt
     ['buero', 'Büro / Intern', '#5b7a99'],
     ['privat', 'Privat', '#237a4b'],
     ['gebK', 'Kundengeburtstage', '#c0567a'],
@@ -259,6 +260,7 @@ window.Kalender = (() => {
       header(isNeu ? 'Neuer Termin' : t.titel || 'Termin', tagLang(t.datum), { label: 'Zurück', fn: zurueck });
       const vorOrt = !isNeu && k && t.art === 'kunde';
       main().innerHTML = `
+        ${!isNeu && t.art === 'begehung' && t.projektId && window.Rundgang ? `<button class="cta slim" id="tBegehung" style="margin-bottom:12px"><span class="cta-ico">${icon('mic')}</span><span class="cta-t"><b>Baubegehung starten</b><span>Merkliste, Fotos, einsprechen, danach sortiert die KI</span></span>${icon('chevron', 'cta-chev')}</button>` : ''}
         ${vorOrt ? `<button class="cta slim" id="tVorOrt" style="margin-bottom:12px"><span class="cta-ico">${icon('camera')}</span><span class="cta-t"><b>Angebot vor Ort</b><span>${t.projektId ? 'Weitermachen: Gespräch, Fotos, Mappe' : 'Starten: Gespräch, Fotos, Mappe'}</span></span>${icon('chevron', 'cta-chev')}</button>` : ''}
         <div class="card kform">
           <label style="margin-top:0">Was?</label><input type="text" id="tTitel" value="${esc(t.titel)}" autocomplete="off" placeholder="z. B. Aufmaß Bad, Besprechung Fliesen">
@@ -271,6 +273,7 @@ window.Kalender = (() => {
           <label>Kunde</label>
           <button type="button" class="kline pick" id="tKunde">${k ? `<span class="av sm">${esc(Kunden.initialen(k))}</span>` : icon('user')}<span class="kl-t"><b>${esc(k ? Kunden.name(k) : 'Kunde wählen (optional)')}</b>${k?.nr ? `<small>Kunden-Nr. ${esc(k.nr)}</small>` : ''}</span>${k ? `<span class="icon-btn" data-kx aria-label="Kunde entfernen">${icon('x')}</span>` : icon('chevron', 'pc-chev')}</button>
           ${k && k.objekte.length ? `<label>Objekt</label><select id="tObjekt"><option value="">–</option>${k.objekte.map((o) => `<option value="${o.id}" ${o.id === t.objektId ? 'selected' : ''}>${esc(Kunden.objLabel(o))}</option>`).join('')}</select>` : ''}
+          ${t.art === 'begehung' ? (() => { const l = (window.__projIdx || []).filter((x) => k && x.kundeId === k.id && window.Projekt?.phase?.(x) !== 'angebot'); return k ? `<label>Projekt</label><select id="tProjekt"><option value="">${l.length ? 'Projekt wählen …' : 'Kein zugesagtes Projekt bei diesem Kunden'}</option>${l.map((x) => `<option value="${esc(x.id)}" ${x.id === t.projektId ? 'selected' : ''}>${esc([x.titel || 'Projekt', x.nr].filter(Boolean).join(' · '))}</option>`).join('')}</select>` : '<p class="hint">Für eine Baubegehung zuerst den Kunden wählen, dann das Projekt.</p>'; })() : ''}
           ${k && !t.projektId && t.art === 'kunde' ? `<label class="chk" style="margin-top:10px"><input type="checkbox" id="tBesicht" ${t._besicht ? 'checked' : ''}> Besichtigung: gleich ein Projekt anlegen</label>` : ''}
           ${window.Partner ? `<label>Subunternehmer <span class="muted">(mehrere möglich)</span></label>
           ${subs.map((p) => `<div class="kline" data-tsub="${p.id}">${icon('users')}<span class="kl-t"><b>${esc(p.firma || p.inhaber || 'Ohne Namen')}</b>${p.gewerk ? `<small>${esc(p.gewerk)}</small>` : ''}</span><button type="button" class="icon-btn" data-px="${p.id}" aria-label="Entfernen">${icon('x')}</button></div>`).join('')}
@@ -298,7 +301,12 @@ window.Kalender = (() => {
         const id = b.dataset.tw; t.wer = t.wer.includes(id) ? t.wer.filter((x) => x !== id) : [...t.wer, id];
         b.classList.toggle('on', t.wer.includes(id));
       }));
-      $$('[data-ta]').forEach((b) => (b.onclick = () => { t.art = b.dataset.ta; $$('[data-ta]').forEach((x) => x.classList.toggle('on', x === b)); ortVorschlag(); }));
+      $$('[data-ta]').forEach((b) => (b.onclick = async () => {
+        const war = t.art; t.art = b.dataset.ta; $$('[data-ta]').forEach((x) => x.classList.toggle('on', x === b)); ortVorschlag();
+        if ((war === 'begehung') !== (t.art === 'begehung')) { if (t.art === 'begehung') { try { window.__projIdx = await projectIndex(); } catch {} if (!t.titel) t.titel = 'Baubegehung'; } render(); }
+      }));
+      if ($('#tProjekt')) $('#tProjekt').onchange = (e) => { t.projektId = e.target.value; const x = (window.__projIdx || []).find((y) => y.id === t.projektId); if (x?.objektId && !t.objektId) t.objektId = x.objektId; };
+      if ($('#tBegehung')) $('#tBegehung').onclick = () => { state.kalender = false; Rundgang.view(t.projektId, { art: 'begehung', terminId: t.id, zurueck: () => bearbeiten(t, zurueck) }); };
       // Vorlagen: Titel, Art und Notiz vorausfüllen (einstellbar unter Einstellungen › Abläufe & Listen)
       $$('[data-tvl]').forEach((b) => (b.onclick = () => {
         const v = vorlagen()[+b.dataset.tvl];
@@ -415,6 +423,7 @@ window.Kalender = (() => {
       };
     };
     render(); window.scrollTo(0, 0);
+    if (t.art === 'begehung' && !window.__projIdx) projectIndex().then((l) => { window.__projIdx = l; render(); }).catch(() => {}); // v157: Projektauswahl der Baubegehung
     if (isNeu) setTimeout(() => $('#tTitel')?.focus(), 50);
   }
 

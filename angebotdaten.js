@@ -23,6 +23,14 @@ window.AngebotDaten = (() => {
   const key = (id) => 'angebot:' + id;
   const pad2 = (n) => String(n).padStart(2, '0');
   const BUCHST = (b) => String.fromCharCode((b || 'A').charCodeAt(0) + 1);
+  // v160: Nachtrag als Angebot (art 'nachtrag'). Steht in w.nachtragAngebote, nie in w.angebote: aktives/zugesagtes Angebot,
+  // Angebotsliste, Zusage und Status des Vorgangs bleiben unberührt. Während ein Nachtrag bearbeitet wird, zeigt der Fokus
+  // aktiv/aktivSync auf ihn (Tabelle, Bereich, PDF, Texte, Versand, Unterschrift laufen so unverändert). Projekt.view/oeffnen und
+  // jeder Reiterwechsel heben den Fokus auf.
+  let fokusW = '', fokusId = '';
+  function fokus(wid, id) { fokusId = id || ''; fokusW = fokusId ? wid || '' : ''; }
+  const imFokus = (w) => (fokusId && w?.id && w.id === fokusW ? cache.get(fokusId) || null : null);
+  const istNt = (a) => a?.art === 'nachtrag';
 
   async function laden(id) {
     if (!id) return null;
@@ -71,7 +79,11 @@ window.AngebotDaten = (() => {
    *  (eine ältere Kopie des Vorgangs im Speicher kennt sie vielleicht noch nicht). */
   function ergaenzen(w) {
     if (!w?.id) return;
-    const ids = [...cache.values()].filter((a) => a.vorgangId === w.id).sort((x, y) => x.n - y.n);
+    const nts = [...cache.values()].filter((a) => a.vorgangId === w.id && istNt(a) && !a.weg);
+    const ntFehlt = nts.filter((a) => !(w.nachtragAngebote || []).includes(a.id));
+    if (ntFehlt.length) w.nachtragAngebote = [...(w.nachtragAngebote || []), ...ntFehlt.map((a) => a.id)];
+    if (nts.length) w.nachtragZaehler = Math.max(+w.nachtragZaehler || 0, ...nts.map((a) => a.nn || 0));
+    const ids = [...cache.values()].filter((a) => a.vorgangId === w.id && !istNt(a)).sort((x, y) => x.n - y.n);
     if (!ids.length) return;
     const fehlt = ids.filter((a) => !(w.angebote || []).includes(a.id));
     if (fehlt.length) w.angebote = [...(w.angebote || []), ...fehlt.map((a) => a.id)];
@@ -84,6 +96,7 @@ window.AngebotDaten = (() => {
   function nr(a, w) {
     const v = w?.nr || a?.vorgangNr || '';
     if (!a || !v || !/^\d/.test(v)) return a?.nrAlt || '';
+    if (istNt(a)) return `${v}-N${a.nn || 1}${a.buchstabe}`; // v160: Nachtrag 1001-01-N1A
     return `${v}-${pad2(a.n)}${a.buchstabe}`;
   }
   /** Nummer ohne Buchstaben (für „Ersetzt Angebot …“, Dateinamen früherer Fassungen). */
@@ -104,11 +117,52 @@ window.AngebotDaten = (() => {
   async function liste(w) {
     ergaenzen(w);
     const out = [];
-    for (const id of w?.angebote || []) { const a = await laden(id); if (a) out.push(a); }
+    for (const id of w?.angebote || []) { const a = await laden(id); if (a && !istNt(a)) out.push(a); }
+    for (const id of w?.nachtragAngebote || []) await laden(id); // v160: für Fokus und Rechnung im Speicher
     return out.sort((x, y) => x.n - y.n);
   }
+  // ---------- v160: Nachträge als Angebot ----------
+  async function nachtraege(w) {
+    const out = [];
+    for (const id of w?.nachtragAngebote || []) { const a = await laden(id); if (a && istNt(a)) out.push(a); }
+    return out.sort((x, y) => (x.nn || 0) - (y.nn || 0));
+  }
+  function nachtraegeSync(w) { return (w?.nachtragAngebote || []).map((id) => cache.get(id)).filter(istNt).sort((x, y) => (x.nn || 0) - (y.nn || 0)); }
+  /** Neuer Nachtrag: leere Bereiche (Kopf und Aufschläge wie im Hauptangebot), zuId = zugesagtes Angebot. Ändert w.angebotAktiv nicht. */
+  async function nachtragNeu(w, { titel = '', aenderungId = '', texte = null } = {}) {
+    const l = await liste(w);
+    const h = l.find((x) => x.status === 'zugesagt') || l.find((x) => x.id === w.angebotAktiv) || l[0] || null;
+    const vorh = await nachtraege(w);
+    const nn = Math.max(+w.nachtragZaehler || 0, ...vorh.map((a) => a.nn || 0)) + 1;
+    const bereiche = {};
+    for (const id of w.rooms || []) {
+      const hb = h?.inhalt?.bereiche?.[id] || {};
+      bereiche[id] = { paket: hb.paket || '', positionen: [], titel: '', anrede: hb.anrede || '', anspr: hb.anspr || '', start: '', mitBild: false, geaendert: true,
+        ...(hb.kalk ? { kalk: JSON.parse(JSON.stringify(hb.kalk)) } : {}) };
+    }
+    const a = normal({ id: uid(), vorgangId: w.id, n: 1, nn, art: 'nachtrag', zuId: h?.id || '', titel, aenderungId, buchstabe: 'A', status: 'entwurf', created: Date.now(),
+      ...(h?.bindung ? { bindung: h.bindung } : {}), inhalt: { bereiche, ...(texte ? { texte } : {}) } });
+    a.vorgangNr = w.nr || '';
+    cache.set(a.id, a);
+    await speichern(a);
+    w.nachtragZaehler = nn;
+    w.nachtragAngebote = [...(w.nachtragAngebote || []), a.id];
+    const s = state.wohnung;
+    if (s && s !== w && s.id === w.id) Object.assign(s, { nachtragAngebote: w.nachtragAngebote, nachtragZaehler: nn });
+    if (!w.isNew) await kvSet('wohnung:' + w.id, w);
+    return a;
+  }
+  async function nachtragLoeschen(w, a) {
+    if (!a) return;
+    a.weg = true; cache.delete(a.id);
+    if (fokusId === a.id) fokus(null);
+    w.nachtragAngebote = (w.nachtragAngebote || []).filter((id) => id !== a.id);
+    const s = state.wohnung;
+    if (s && s !== w && s.id === w.id) s.nachtragAngebote = w.nachtragAngebote;
+    await kvDel(key(a.id));
+  }
   /** Synchron aus dem Speicher (nur, was schon geladen ist). */
-  function listeSync(w) { return (w?.angebote || []).map((id) => cache.get(id)).filter(Boolean).sort((x, y) => x.n - y.n); }
+  function listeSync(w) { return (w?.angebote || []).map((id) => cache.get(id)).filter((a) => a && !istNt(a)).sort((x, y) => x.n - y.n); }
   /** Neues Angebot im Vorgang anlegen (bekommt die nächste laufende Nummer, nie eine schon vergebene). */
   async function neu(w, { art = 'haupt', zuId = '', von = null } = {}) {
     const vorh = await liste(w);
@@ -131,6 +185,7 @@ window.AngebotDaten = (() => {
   /** Das Angebot, an dem gerade gearbeitet wird: gewählt, sonst das zugesagte, sonst das Hauptangebot. Legt eins an, wenn es keins gibt. */
   async function aktiv(w, { anlegen = true } = {}) {
     if (!w) return null;
+    const f = imFokus(w); if (f) return f; // v160: Nachtrag in Bearbeitung
     const l = await liste(w);
     let a = l.find((x) => x.id === w.angebotAktiv)
       || l.find((x) => x.status === 'zugesagt')
@@ -141,7 +196,8 @@ window.AngebotDaten = (() => {
     return a || null;
   }
   function aktivSync(w) {
-    const l = listeSync(w);
+    const f = imFokus(w); if (f) return f; // v160
+    const l = listeSync(w).filter((x) => !istNt(x));
     return l.find((x) => x.id === w?.angebotAktiv) || l.find((x) => x.status === 'zugesagt') || l.find((x) => x.art === 'haupt') || l[0] || null;
   }
   const merkenAng = (a) => merken({ [REF]: a });
@@ -244,6 +300,7 @@ window.AngebotDaten = (() => {
   async function zusagen(w, a) {
     a ??= await aktiv(w);
     if (!a) return;
+    if (istNt(a)) { a.status = 'zugesagt'; await speichern(a); return; } // v160: Nachtrag ändert Hauptangebot und Vorgang nicht
     for (const x of await liste(w)) {
       if (x.id === a.id) x.status = 'zugesagt';
       else if (['entwurf', 'versendet'].includes(x.status)) x.status = 'nichtGewaehlt';
@@ -281,7 +338,7 @@ window.AngebotDaten = (() => {
 
   const STAND = { entwurf: 'Entwurf', versendet: 'Versendet', zugesagt: 'Zugesagt', abgesagt: 'Abgesagt', nichtGewaehlt: 'Nicht gewählt' };
   return { REF, laden, speichern, merken, sichern, neuGelesen, vergessen, ergaenzen, nr, nrOhne, liste, listeSync, neu, aktiv, aktivSync, anhaengen, anhaengenAlle, raum, teile,
-    versendet, neueFassung, alternative, zusagen, absagen, standVomVorgang, waehlen, offenBearb, STAND };
+    versendet, neueFassung, alternative, zusagen, absagen, standVomVorgang, waehlen, offenBearb, STAND, fokus, nachtraege, nachtraegeSync, nachtragNeu, nachtragLoeschen };
 })();
 
 /* Transkript als Zeilenliste (seit v110): w.gespraech.zeilen = [{ id, aufnahmeId, sprecher, text, bereichId }],

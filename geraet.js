@@ -154,6 +154,8 @@ window.Geraet = (() => {
     const dateien = r?.dateien || [];
     if (!dateien.length) return;
     if (!an('teilen')) return toast('„An DOM teilen“ ist auf diesem Gerät ausgeschaltet (Einstellungen › iPhone-Funktionen).', 5000);
+    const bilder = dateien.filter((d) => String(d.mime || '').startsWith('image/'));
+    if (bilder.length > 1 && bilder.length === dateien.length && window.Fotowelt) return window.Kamera?.bilderGeteilt(bilder).catch((e) => toast('Bilder: ' + e.message, 5000)); // v159
     for (const d of dateien) await window.Kamera?.ausDatei(d).catch((e) => toast('Datei: ' + e.message, 5000));
   }
 

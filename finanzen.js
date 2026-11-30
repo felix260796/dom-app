@@ -66,6 +66,19 @@ window.Finanzen = (() => {
     if (window.Kalk && list.length) { try { const G = Kalk.gesamt(w, list); if (G.nachlass) { out.netto -= G.nachlass; out.nachlass = G.nachlass; } } catch {} }
     // Nachträge zählen zum Auftrag
     for (const n of w.nachtraege || []) { const gp = r2(n.menge * n.ep); out.netto += gp; out.gewerke.Nachträge = (out.gewerke.Nachträge || 0) + gp; }
+    // v160: zugesagte Nachträge als Angebot (netto nach Nachlass, Einkauf aus der Kalkulation)
+    for (const na of window.AngebotDaten?.nachtraege ? (await AngebotDaten.nachtraege(w)).filter((x) => x.status === 'zugesagt') : []) {
+      try {
+        let s = 0;
+        for (const b of Object.values(na.inhalt?.bereiche || {})) {
+          if (!b?.positionen?.length) continue;
+          const S = A.summen(b.positionen, b.kalk); s += S.netto;
+          for (const z of S.zeilen) { if (z.zaehlt === false) continue; const ep = z.kalk?.ekEp > 0 ? z.kalk.ekEp : subEp(z.nr); out.zeilen++; if (ep) { out.mitPreis++; out.plan += z.menge * ep; } }
+        }
+        const nl = window.Kalk && s > 0 ? Kalk.nachlassVon(na, s) : 0;
+        out.netto += s - nl; out.gewerke.Nachträge = (out.gewerke.Nachträge || 0) + s - nl;
+      } catch {}
+    }
     out.netto = r2(out.netto);
     return out;
   }

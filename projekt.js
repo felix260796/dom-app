@@ -84,12 +84,17 @@ window.Projekt = (() => {
     const list = await raeume(w);
     if (nachfassMerken(w, list)) await kvSet(key(w.id), w); // Größe fürs Nachfassen (v141)
     const vf = norm(w.status) === 'angebot' ? verfasserVon(w, list) : '';
-    let subOffen = 0;
+    let subOffen = 0, vgOffen = 0;
+    const imNt = AngebotDaten.aktivSync(w)?.art === 'nachtrag'; // v160: Nachtrag offen, Räume zeigen auf ihn: Vergabe-Stand vom letzten Mal behalten
+    if (imNt) vgOffen = (await projectIndex()).find((x) => x.id === w.id)?.vgOffen || 0;
+    else if (['geplant', ''].includes(norm(w.status))) { try { await window.Angebot?._intern.preisliste(); vgOffen = vergabeGewerke(w, list).filter((e) => vgStand(e.v) !== 'vergeben').length; } catch (e) { console.warn('Vergabe', e); } } // v152
     if (norm(w.status) === 'geplant') { try { await AngebotDaten.liste(w); subOffen = subOffenIds(w).length; } catch (e) { console.warn('Sub offen', e); } } // v148
     const idx = (await projectIndex()).filter((x) => x.id !== w.id);
-    idx.unshift({ id: w.id, kind: 'wohnung', nr: w.nr || '', titel: w.titel || '', status: w.status || '', baustart: w.baustart || '', versendetAm: w.versendetAm || '', nachfTage: norm(w.status) === 'angebot' ? nachfassTage(w) : '', verfasser: vf, verfasserId: teamIdVon(vf), ...nachfassIndex(w), absage: w.absage?.grund || '', subOffen, einsatz: bpIndex(w), kundeId: w.kundeId || '', objektId: w.objektId || '', customer: w.customer, address: w.address, room: list.length ? summary(list) : 'noch kein Raum', rooms: list.length, fort: window.Fortschritt?.kurz(w) || null, created: w.created, updated: w.updated, thumb: list.find((r) => r?.thumb)?.thumb || '' });
+    idx.unshift({ id: w.id, kind: 'wohnung', nr: w.nr || '', titel: w.titel || '', status: w.status || '', baustart: w.baustart || '', versendetAm: w.versendetAm || '', nachfTage: norm(w.status) === 'angebot' ? nachfassTage(w) : '', verfasser: vf, verfasserId: teamIdVon(vf), ...nachfassIndex(w), absage: w.absage?.grund || '', subOffen, vgOffen, ua: uaOffen(w) ? 1 : 0, erinOffen: (window.Vorbereiten?.erinOffen(w) || []).length, einsatz: bpIndex(w), kundeId: w.kundeId || '', objektId: w.objektId || '', customer: w.customer, address: w.address, room: list.length ? summary(list) : 'noch kein Raum', rooms: list.length, fort: window.Fortschritt?.kurz(w) || null, created: w.created, updated: w.updated, thumb: list.find((r) => r?.thumb)?.thumb || '' });
     await kvSet('projectIndex', idx);
+    if (['geplant', ''].includes(norm(w.status)) && window.Vorbereiten) { try { await Vorbereiten.planen(w, list); } catch (e) { console.warn('Vorbereiten', e); } } // v153: Material, Sub-Erinnerungen
     if (norm(w.status) !== 'angebot' && w.nachfass?.log?.length) nachfassTodosZu(w.id); // zugesagt oder abgesagt: Nachfassen ist erledigt
+    if (['', 'fertig', 'rechnung', 'bezahlt'].includes(norm(w.status)) && window.Abnahme) { try { await Abnahme.planen(w); } catch (e) { console.warn('Abnahme', e); } } // v161: To-dos Abnahmetermin, Schlussrechnung
   }
   const neuesProjekt = () => ({ id: uid(), kind: 'wohnung', created: Date.now(), customer: '', address: '', rooms: [], mappe: {}, pdfProducts: true, pdfPrices: false, pdfEvening: true });
 
@@ -190,6 +195,7 @@ window.Projekt = (() => {
     }
   }
   async function oeffnen(id, opt = {}) {
+    AngebotDaten.fokus?.(null); // v160
     schrittWahl.delete(id);
     if (opt.pc) pcWahl.set(id, opt.pc); // am PC: 'vorort' (Vor-Ort-Aufnahme) oder 'angebot'
     const w = await kvGet(key(id));
@@ -246,6 +252,7 @@ window.Projekt = (() => {
 
   // ---------- Ansicht: Projekt ----------
   async function view() {
+    AngebotDaten.fokus?.(null); state.angebotZurueck = null; // v160: Nachtrag als Angebot nicht mehr in Bearbeitung
     const w = state.wohnung;
     if (!w) return viewProjekt();
     const list = await raeume(w);
@@ -272,6 +279,10 @@ window.Projekt = (() => {
     if ($('#wKosten')) window.Finanzen?.projektAbschnitt($('#wKosten'), w);
     if ($('#wRech')) window.Rechnung?.projektAbschnitt($('#wRech'), w, $('#wNt') || phase(w) !== 'angebot' ? 'rechnungen' : '');
     if ($('#wNt')) window.Rechnung?.projektAbschnitt($('#wNt'), w, 'nachtraege');
+    if (window.Abnahme && $('#wBewertung')) Abnahme.bewertungKarte($('#wBewertung'), w).catch((e) => console.warn('Bewertung', e)); // v162 (C11)
+    if (window.Abnahme && $('#wGewaehr')) Abnahme.zeile($('#wGewaehr'), w, list).catch((e) => console.warn('Gewährleistung', e)); // v161 (C7)
+    if (window.Nachtrag && $('#wNtZus')) Nachtrag.hinweis($('#wNtZus'), w).catch((e) => console.warn('Nachtrag', e)); // v160: Zusage fehlt
+    if ($('#wStd')) window.Tagebuch?.stundenKarte($('#wStd'), w, list).catch((e) => console.warn('Stunden', e)); // v156: abrechenbare Stunden aus dem Bautagebuch
     if ($('#wHinweis')) $('#wHinweis').oninput = debounce(async (e) => { w.hinweise = e.target.value.trim(); await save(w); }, 500);
     // „Jetzt dran“: führt zum richtigen Reiter und zur richtigen Stelle
     $$('[data-jetzt]').forEach((b) => (b.onclick = () => jetztGehen(w, b.dataset.jetzt)));
@@ -290,6 +301,18 @@ window.Projekt = (() => {
       const y = window.scrollY; await view(); window.scrollTo(0, y);
     };
     if ($('#wFort')) window.Fortschritt?.abschnitt($('#wFort'), w, list, () => save(w));
+    // v155: Mängel, Änderungswünsche, „beim nächsten Mal ansprechen“, Leiste
+    if (window.Maengel && $('#wMaengel')) {
+      const zurueckBs = () => view();
+      Maengel.leisteBind();
+      Maengel.ansprechenAbschnitt($('#wAnsprechen'), w, list, async () => { const y = window.scrollY; await view(); window.scrollTo(0, y); });
+      Maengel.abschnitt($('#wMaengel'), w, list, zurueckBs).catch((e) => console.warn('Mängel', e));
+      Maengel.aenderungenAbschnitt($('#wAend'), w, list, zurueckBs).catch((e) => console.warn('Änderungswünsche', e));
+      if (window.Tagebuch && $('#wTb')) Tagebuch.abschnitt($('#wTb'), w, list, zurueckBs).catch((e) => console.warn('Bautagebuch', e)); // v156
+      if ($('#wBsFoto')) $('#wBsFoto').onclick = async () => { const ids = await Maengel.fotosHolen(w, list, { ordner: 'ordnerFotos' }); if (ids.length) { const y = window.scrollY; await view(); window.scrollTo(0, y); } };
+    }
+    if (window.Fotowelt && $('#wFotowelt')) Fotowelt.abschnitt($('#wFotowelt'), w, list, async () => { await view(); const e = $('#wFotoSec'); if (e) e.scrollIntoView(); }).catch((e) => console.warn('Fotowelt', e)); // v159
+    if (window.Rundgang && $('#wRundgang')) Rundgang.binden($('#wRundgang'), w); // v157: Knopf „Baustelle“, Baubegehung
     if (k && $('#wTermine')) window.Kalender?.abschnitt($('#wTermine'), { kundeId: k.id, objektId: w.objektId, projektId: w.id, zurueck: () => view() });
     const setzen = async (v, opt = {}) => {
       // Absage: Grund festhalten (für später: „da war ich schon, abgesagt wegen …“). opt.grund = Vorschlag oben (v142, keine Rückmeldung)
@@ -316,9 +339,11 @@ window.Projekt = (() => {
     $$('[data-nfg]').forEach((b) => (b.onclick = () => nachgefasst(w.id, async () => { const y = window.scrollY; await view(); window.scrollTo(0, y); })));
     $$('[data-nfmsg]').forEach((b) => (b.onclick = () => nachfassNachricht(w.id)));
     if ($('#wSubAbs')) subAbsageKarte($('#wSubAbs'), w).catch((e) => console.warn('Absage an Subs', e));
+    if ($('#wVergabe')) vergabeKarte($('#wVergabe'), w, list).catch((e) => console.warn('Vergabe', e));
     if ($('#wSubAuf')) subAuftragKarte($('#wSubAuf'), w).catch((e) => console.warn('Auftrag an Subs', e));
     if ($('#wBsInfo')) bsInfoKarte($('#wBsInfo'), w).catch((e) => console.warn('Baustart mitteilen', e));
     if ($('#wVzHin')) vzHinweis($('#wVzHin'), w).catch((e) => console.warn('Vorauszahlung', e));
+    if ($('#wVorb')) window.Vorbereiten?.hinweise($('#wVorb'), w, list, () => neuZeichnen(w)); // v153: Material knapp, Sub ohne Antwort
     if ($('#wBauplan')) bauplanKarte($('#wBauplan'), w).catch((e) => console.warn('Bauzeitenplan', e));
     $$('[data-bsinfo]').forEach((b) => (b.onclick = async () => { w.baustartFrage = { t: Date.now(), alt: '', neu: w.baustart || '' }; await save(w); await neuZeichnen(w); setTimeout(() => $('#wBsInfo')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250); }));
     zahlplanBind(w);
@@ -347,15 +372,18 @@ window.Projekt = (() => {
       }
       const [f] = await pickFiles({ accept: 'application/pdf,image/*' });
       if (!f) return;
-      if (f.size > 8e6) return toast('Die Datei ist zu groß (höchstens 8 MB).', 4000);
-      let data = await fileToDataUrl(f), typ = f.type || 'application/pdf';
-      if (typ.startsWith('image/')) { data = await resize(data, 2200, 'image/jpeg', 0.85); typ = 'image/jpeg'; }
-      await kvSet('auftrag:' + w.id, data);
-      w.auftrag = { name: f.name || 'Angebot unterschrieben', typ, t: Date.now() };
+      if (!(await auftragDateiAblegen(w, f))) return;
       if (!w.isNew) await save(w);
-      toast('Unterschriebenes Angebot abgelegt'); const y = window.scrollY; await view(); window.scrollTo(0, y);
+      if (uaOffen0(w)) await unterschriftDa(w, list, 'datei'); else toast('Unterschriebenes Angebot abgelegt');
+      const y = window.scrollY; await view(); window.scrollTo(0, y);
     };
     $$('[data-nwdazu]').forEach((b) => (b.onclick = () => nachweisTippen(w)));
+    // v151: Zusage mündlich, Unterschrift ausstehend
+    $$('[data-zmuendlich]').forEach((b) => (b.onclick = () => zusageMuendlich(w, list, setzen).catch((e) => { console.error(e); toast('Ging nicht: ' + e.message, 5000); })));
+    $$('[data-uaschick]').forEach((b) => (b.onclick = () => auftragserteilungSchicken(w, list).catch((e) => { console.error(e); $('#toast').hidden = true; toast('Ging nicht: ' + e.message, 5000); })));
+    $$('[data-uaipad]').forEach((b) => (b.onclick = () => kundeUnterschreibt(w, list).catch((e) => { console.error(e); toast('Ging nicht: ' + e.message, 5000); })));
+    $$('[data-uadok]').forEach((b) => (b.onclick = () => unterschriftAnhaengen(w, list).catch((e) => { console.error(e); toast('Ging nicht: ' + e.message, 5000); })));
+    $$('[data-bind]').forEach((s) => (s.onchange = async () => { await window.Angebot._intern.bindungSetzen(w, s.value); toast(s.value === 'freibleibend' ? 'Angebot freibleibend (Kalkulation unsicher)' : 'Angebot bindend (Kalkulation sicher)'); }));
     $$('[data-vzbitte]').forEach((b) => (b.onclick = () => vorzeitigBitte(w)));
     $$('[data-vzbest]').forEach((b) => (b.onclick = () => vorzeitigBestaetigung(w)));
     if ($('#wVorzeitig')) $('#wVorzeitig').onchange = async (e) => {
@@ -537,7 +565,7 @@ window.Projekt = (() => {
       $('#wDel').onclick = async () => {
         if (!(await loeschenFragen(w, list))) return;
         for (const id of w.rooms) { await kvDel('project:' + id); rooms.delete(id); }
-        for (const id of w.angebote || []) await kvDel('angebot:' + id);
+        for (const id of [...(w.angebote || []), ...(w.nachtragAngebote || [])]) await kvDel('angebot:' + id);
         await kvDel(key(w.id));
         await kvSet('projectIndex', (await projectIndex()).filter((x) => x.id !== w.id));
         state.wohnung = null; viewProjekt(); window.scrollTo(0, 0);
@@ -560,14 +588,25 @@ window.Projekt = (() => {
     return s === 0 ? 'uebersicht' : s <= 2 ? 'baustelle' : 'geld';
   }
   /** Was ist als Nächstes dran? { text, sub, knopf, ziel } – ziel wird in view() ausgeführt. */
-  function jetztDran(w) {
+  function jetztDran(w, list) {
     const st = norm(w.status), f = window.Fortschritt?.kurz(w);
+    if (st === 'geplant' && uaOffen(w)) return { text: 'Unterschrift des Kunden fehlt noch', sub: `${w.zusageMuendlich.notiz || 'Mündlich zugesagt'}${w.zusageMuendlich.geschickt ? ` · Auftragserteilung geschickt am ${datumText(new Date(w.zusageMuendlich.geschickt.t).toISOString().slice(0, 10))}` : ''}`, knopf: 'Zur Unterschrift', ziel: 'unterschrift', gelb: true };
+    const eo = window.Vorbereiten?.erinOffen(w) || []; // v153: Sub hat auf die Vortags-Erinnerung nicht geantwortet
+    if (eo.length) return { text: eo.length === 1 ? `${Partner.titel(eo[0].p) || 'Subunternehmer'} hat auf die Erinnerung nicht geantwortet` : `${eo.length} Subunternehmer haben auf die Erinnerung nicht geantwortet`, sub: eo.map(({ e, p }) => `${Partner.titel(p) || 'Sub'}: Einsatz am ${datumText(e.von)}`).join(' · '), knopf: 'Zu den Subunternehmern', ziel: 'subs', gelb: true };
+    if (['geplant', ''].includes(st) && list) { // v152: Vergabe je Gewerk
+      let o = []; try { o = vergabeGewerke(w, list).filter((e) => vgStand(e.v) !== 'vergeben'); } catch {}
+      if (o.length) { const N = +vorgabe('subBestaetigungVorBaustart') || 5; return { text: o.length === 1 ? `Gewerk ${o[0].name} noch nicht vergeben` : `${o.length} Gewerke noch nicht vergeben`, sub: o.map((e) => e.name).join(', '), knopf: 'Zur Vergabe', ziel: 'vergabe', gelb: !!w.baustart && -seitTagen(w.baustart) <= N }; }
+    }
     if (st === 'geplant' && !w.baustart) return { text: 'Baustart festlegen', sub: 'Dann steht er im Kalender und das Projekt ist eingeplant.', knopf: 'Baustart eintragen', ziel: 'baustart' };
     if (st === 'geplant') {
       const sg = subGelb(w); // v148: Sub-Bestätigung fehlt kurz vor Baustart → gelb
       if (sg) return { text: sg === 1 ? 'Ein Subunternehmer hat noch nicht bestätigt' : `${sg} Subunternehmer haben noch nicht bestätigt`, sub: `Baustart am ${datumText(w.baustart)} · ${subOffenNamen(w)}`, knopf: 'Zu den Subunternehmern', ziel: 'subs', gelb: true };
+      const mz = list && window.Vorbereiten ? Vorbereiten.matZeilen(w, list) : []; // v153: Material „von uns“
+      const matJd = () => ({ text: 'Material bestellen', sub: `Baustart am ${datumText(w.baustart)} · ${mz.length} ${mz.length === 1 ? 'Position' : 'Positionen'} mit Material von uns`, knopf: 'Bestellliste öffnen', ziel: 'material', gelb: Vorbereiten.matKnapp(w, list) });
+      if (mz.length && !w.bestellungen?.length && Vorbereiten.matKnapp(w, list)) return matJd();
       if (w.auftragsbestaetigung && !w.auftragsbestaetigung.gesendetAm) return { text: 'Auftragsbestätigung an den Kunden', sub: `Baustart am ${datumText(w.baustart)}`, knopf: 'Ansehen und senden', ziel: 'ab' };
       if (!w.schritte?.length) return { text: 'Leistungen für die Baustelle festlegen', sub: `Baustart am ${datumText(w.baustart)}`, knopf: 'Zur Baustelle', ziel: 'fortschritt' };
+      if (!w.bestellungen?.length && mz.length) return matJd();
       if (!w.bestellungen?.length) return { text: 'Material bestellen', sub: `Baustart am ${datumText(w.baustart)}`, knopf: 'Bestellung eintragen', ziel: 'bestellung' };
       return { text: `Baustart am ${datumText(w.baustart)}`, sub: 'Alles vorbereitet.', knopf: 'Zur Baustelle', ziel: 'fortschritt' };
     }
@@ -580,7 +619,7 @@ window.Projekt = (() => {
     return { text: 'Alles erledigt', sub: 'Das Projekt ist bezahlt.', knopf: '', ziel: '' };
   }
   function auftragSeite({ w, list, k, nFotos, stand }) {
-    const tab = pjReiterVon(w), jd = jetztDran(w);
+    const tab = pjReiterVon(w), jd = jetztDran(w, list);
     const ab = w.auftragsbestaetigung;
     const vorOrt = window.Gespraech?.karte(w, list) || '';
     // Ansprechpartner im Projekt (Version 100): eine Person, Standard aus Vorgabe ansprechProjekt, je Projekt wählbar (w.ansprechpartner)
@@ -613,9 +652,14 @@ window.Projekt = (() => {
       </div>`;
     const uebersicht = `
       ${statusKarte(w)}
+      <div id="wGewaehr"></div>
+      <div id="wBewertung"></div>
+      <div id="wNtZus"></div>
+      <div id="wVorb"></div>
       <div id="wBsInfo"></div>
       <div id="wSubAbs"></div>
       ${norm(w.status) === 'geplant' ? '<div class="card pj-todo" id="wTodo"></div>' : ''}
+      <div id="wVergabe"></div>
       <div id="wSubAuf"></div>
       <div id="wBauplan"></div>
       <div id="wTermine"></div>
@@ -639,16 +683,25 @@ window.Projekt = (() => {
       <details class="more card" style="margin-top:12px"><summary>${icon('home')}<span>Weiteres<small>Räume, Projekt löschen</small></span>${icon('chevron', 'more-chev')}</summary>
       ${raeumeHtml}
       <button class="link-danger" id="wDel">${icon('trash')} Projekt löschen</button></details>`;
+    // v155 (Runde 19 B2): oben immer die Leiste Fotos, Fortschritt, Mängel, Änderungswünsche, Tagebuch (maengel.js), darunter die Abschnitte
     const baustelle = `
+      ${window.Rundgang ? Rundgang.karte(w) : ''}
+      ${window.Maengel ? Maengel.leiste(w, nFotos) : ''}
+      <div id="wAnsprechen"></div>
       <div id="wFort"></div>
+      <div id="wMaengel"></div>
+      <div id="wAend"></div>
+      <div id="wTb"></div>
+      ${k ? `<div id="wFotoSec"><div class="sec-h"><h2>Fotos</h2>${nFotos ? `<span class="count">${nFotos}</span>` : ''}</div>
+        <button class="notice plain" data-bilder>${icon('camera')}<span><b>Fotos und Dokumente</b> · ${nFotos ? `${nFotos} ${nFotos === 1 ? 'Bild' : 'Bilder'}` : 'Baustelle fotografieren'}, gleicher Ordner wie beim Kunden</span>${icon('chevron')}</button>
+        <div id="wFotowelt"></div>
+        <button type="button" class="btn secondary small" id="wBsFoto" style="margin-top:8px">${icon('camera')} ${window.Tabelle?.istBuero?.() ? 'Fotos hinzufügen' : 'Fotos machen'}</button></div>` : ''}
       <div id="wBau"></div>
-      ${k ? `<div class="sec-h"><h2>Fotos</h2>${nFotos ? `<span class="count">${nFotos}</span>` : ''}</div>
-        <button class="notice plain" data-bilder>${icon('camera')}<span><b>Fotos und Dokumente</b> · ${nFotos ? `${nFotos} ${nFotos === 1 ? 'Bild' : 'Bilder'}` : 'Baustelle fotografieren'}, gleicher Ordner wie beim Kunden</span>${icon('chevron')}</button>` : ''}
       <div id="wNt"></div>
       <div class="sec-h" style="margin-top:18px"><h2>Abnahme</h2></div>
       <div id="wAbn"></div>
       <div id="wSterne"></div>`;
-    const geld = `<div id="wRech"></div>${zahlplanKarte(w)}<div id="wKosten"></div>`;
+    const geld = `<div id="wRech"></div><div id="wStd"></div>${zahlplanKarte(w)}<div id="wKosten"></div>`;
     return `${kopf}
       ${tab === 'uebersicht' ? uebersicht : tab === 'baustelle' ? baustelle : geld}
       ${k ? `<button id="wBilder" hidden></button>` : ''}
@@ -656,15 +709,18 @@ window.Projekt = (() => {
   }
   /** Zu einer Stelle im Projekt springen, auch in einen anderen Reiter. */
   async function jetztGehen(w, ziel) {
-    const reiter = { baustart: 'uebersicht', ab: 'uebersicht', subs: 'uebersicht', fortschritt: 'baustelle', bestellung: 'baustelle', abnahme: 'baustelle', geld: 'geld' }[ziel];
+    const reiter = { baustart: 'uebersicht', ab: 'uebersicht', subs: 'uebersicht', unterschrift: 'uebersicht', vergabe: 'uebersicht', fortschritt: 'baustelle', bestellung: 'baustelle', abnahme: 'baustelle', geld: 'geld' }[ziel];
     if (ziel === 'schluss') return window.Rechnung?.neu(w, () => { view(); window.scrollTo(0, 0); });
     if (reiter && pjReiterVon(w) !== reiter) { reiterSetzen(w, reiter); await view(); window.scrollTo(0, 0); }
     const springe = (sel) => { const z = $(sel); if (z) window.scrollTo({ top: z.getBoundingClientRect().top + window.scrollY - 110, behavior: 'smooth' }); };
     if (ziel === 'baustart') { const f = $('#wBaustart'); springe('.stk'); if (f) setTimeout(() => { try { f.showPicker(); } catch { f.focus(); } }, 350); }
     else if (ziel === 'ab') $('#dAb')?.click();
     else if (ziel === 'subs') setTimeout(() => springe('#wSubAuf'), 350);
+    else if (ziel === 'unterschrift') setTimeout(() => springe('.ua-karte'), 150);
+    else if (ziel === 'vergabe') setTimeout(() => springe('#wVergabe'), 350);
     else if (ziel === 'fortschritt') springe('#wFort');
     else if (ziel === 'bestellung') setTimeout(() => springe('#wBau'), 150);
+    else if (ziel === 'material') window.Vorbereiten?.bestellliste(w, async () => { await view(); window.scrollTo(0, 0); });
     else if (ziel === 'abnahme') setTimeout(() => springe('#wAbn'), 300);
   }
   /** „Was ist zu tun“ im Schritt Einplanen: abhaken ergibt sich aus den Daten, Tippen führt zur Stelle. */
@@ -844,6 +900,7 @@ window.Projekt = (() => {
           <div class="card ape-akt">
             <label class="ape-allg"><input type="checkbox" data-allg ${window.AngebotDaten.aktivSync(w)?.allgemeinVerteilt ?? vorgabe('allgemeinVerteilen') === 'ja' ? 'checked' : ''} ${gesperrt(w) ? 'disabled' : ''}> Allgemeines auf die Positionen verteilen</label>
             <label class="ape-dar">Preise im PDF<select data-dar ${gesperrt(w) ? 'disabled' : ''}>${window.Angebot._intern.darstOptionen(window.Angebot._intern.darstAngebot(w))}</select></label>
+            <label class="ape-dar">Kalkulation<select data-bind ${gesperrt(w) ? 'disabled' : ''}>${window.Angebot._intern.bindungOptionen(window.Angebot._intern.bindungVon(w))}</select></label>
             <button class="btn block" id="wSpeichern" ${mitPos.length ? '' : 'disabled'}>${icon('eye')} Ansehen (PDF)</button>
             <button class="btn block" id="wSenden" ${mitPos.length ? '' : 'disabled'}>${icon('mail')} Senden</button>
             <button class="btn secondary block" id="wAlsVersendet" ${mitPos.length ? '' : 'disabled'}>${icon('check')} Als versendet markieren</button>
@@ -1075,7 +1132,9 @@ window.Projekt = (() => {
         ${st === 'angebot' && w.versendetAm ? nachfassBlock(w) + nachfassFeld(w) : ''}
         ${st === 'angebot' || st === 'abgesagt' ? `
           ${w.angebotPdf ? `<div class="stk-2"><button class="btn secondary" id="wAngAnsehen">${icon('eye')} Ansehen</button><button class="btn secondary" id="wNochmal">${icon('mail')} Nochmal senden</button></div>` : ''}
-          ${st === 'angebot' ? `<div class="stk-2" style="margin-top:10px"><button class="btn" data-st="geplant" style="--c:#2f8a57">${icon('check')} Zugesagt</button><button class="btn" data-st="abgesagt" style="--c:#c0392b">${icon('x')} Abgesagt</button></div>` : ''}
+          ${st === 'angebot' ? `<div class="stk-2" style="margin-top:10px"><button class="btn" data-st="geplant" style="--c:#2f8a57">${icon('check')} Zugesagt</button><button class="btn" data-st="abgesagt" style="--c:#c0392b">${icon('x')} Abgesagt</button></div>
+          <button class="btn secondary block" data-zmuendlich style="margin-top:8px">${icon('phone')} Zusage mündlich</button>
+          <p class="hint center" style="margin:4px 0 0">Mündlich: Das Projekt steht dann auf „Unterschrift ausstehend“, bis die unterschriebene Auftragserteilung da ist.</p>` : ''}
           ${st === 'angebot' && !window.Tabelle?.istBuero() ? `<button class="btn block" id="wUnterschrift" style="margin-top:8px">${icon('edit')} Vom Kunden unterschreiben lassen</button>` : ''}
           <button class="btn secondary block" id="wAnpassen" style="margin-top:8px">${icon('edit')} Angebot ändern</button>
           <p class="hint center" style="margin-bottom:0">„Angebot ändern“ legt eine Kopie mit neuer Nummer und neuem Datum an. Dieses Angebot bleibt unverändert.</p>
@@ -1084,6 +1143,7 @@ window.Projekt = (() => {
         : `
           <label class="ape-allg" style="margin-top:0"><input type="checkbox" data-allg ${window.AngebotDaten.aktivSync(w)?.allgemeinVerteilt ?? vorgabe('allgemeinVerteilen') === 'ja' ? 'checked' : ''}> Allgemeines auf die Positionen verteilen</label>
           <label>Preise im Angebot</label><select data-dar>${window.Angebot._intern.darstOptionen(window.Angebot._intern.darstAngebot(w))}</select>
+          <label>Kalkulation</label><select data-bind>${window.Angebot._intern.bindungOptionen(window.Angebot._intern.bindungVon(w))}</select>
           <button class="btn secondary block" id="wSpeichern" style="margin-top:12px" ${mitPos.length ? '' : 'disabled'}>${icon('download')} Speichern und ansehen</button>
           <button class="btn big block" id="wSenden" style="margin-top:8px" ${mitPos.length ? '' : 'disabled'}>${icon('mail')} ${anyResult ? 'Senden mit Mappe' : 'Angebot senden'}</button>
           <button class="btn secondary block" id="wAlsVersendet" style="margin-top:8px" ${mitPos.length ? '' : 'disabled'}>${icon('check')} Als versendet markieren</button>
@@ -1345,7 +1405,7 @@ window.Projekt = (() => {
   }
   /** Zugesagt: auf Wunsch gleich die Auftragsbestätigung als PDF (wie das Angebot, andere Überschrift), dann wird aus dem Angebot ein Projekt. */
   async function zusage(w, list, setzen) {
-    const hat = mitPosVon(list).length > 0;
+    const hat = mitPosVon(list).length > 0 && bindungVon(w) !== 'freibleibend'; // v151: freibleibend → Auftragsbestätigung erst nach der Vergabe
     const v = hat ? await sheet('Der Kunde hat zugesagt', [
       { label: 'Auftragsbestätigung erstellen', sub: 'PDF wie das Angebot, mit der Überschrift „Auftragsbestätigung“. Liegt danach beim Kunden, zum Ansehen und Senden.', icon: icon('file'), value: 'ab' },
       { label: 'Nur zusagen', sub: 'Ohne Auftragsbestätigung', icon: icon('check'), value: 'ohne' }], { suche: '' }) : 'ohne';
@@ -1488,10 +1548,11 @@ window.Projekt = (() => {
       ? `<button type="button" class="link-add" data-st="" style="margin:2px 0 0">${icon('check')} Baustelle hat schon begonnen</button>`
       : st === 'fertig' ? `<button class="btn block" id="stRech" style="--c:${farbe('rechnung')}">${icon('euro')} Schlussrechnung schreiben</button>`
       : st === 'angebot'
-      ? `<div class="stk-2"><button class="btn" data-st="geplant" style="--c:#2f8a57">${icon('check')} Zugesagt</button><button class="btn" data-st="abgesagt" style="--c:#c0392b">${icon('x')} Abgesagt</button></div>`
+      ? `<div class="stk-2"><button class="btn" data-st="geplant" style="--c:#2f8a57">${icon('check')} Zugesagt</button><button class="btn" data-st="abgesagt" style="--c:#c0392b">${icon('x')} Abgesagt</button></div>
+        <button class="btn secondary block" data-zmuendlich style="margin-top:8px">${icon('phone')} Zusage mündlich</button>`
       : nx ? `<button class="btn block" data-st="${nx[0]}" style="--c:${farbe(nx[0])}">${esc(nx[1])}</button>` : '';
     return `<div class="card stk" style="--c:${farbe(st)}">
-      <div class="stk-top"><span class="stk-dot"></span><span class="stk-t"><small>Status</small><b>${esc(st === 'geplant' && w.baustart ? `Eingeplant · Baustart ${datumText(w.baustart)}` : statusName(st))}</b></span><button class="stk-alle" id="stAlle">Ändern</button></div>
+      <div class="stk-top"><span class="stk-dot"></span><span class="stk-t"><small>Status</small><b>${esc((st === 'geplant' && w.baustart ? `Eingeplant · Baustart ${datumText(w.baustart)}` : statusName(st)) + (zugesagt(st) && uaOffen(w) ? ' · Unterschrift ausstehend' : ''))}</b></span><button class="stk-alle" id="stAlle">Ändern</button></div>
       <div class="stk-pfad" aria-hidden="true">${PFAD.map((id, j) => `<i class="${st === 'abgesagt' ? (j <= 2 ? 'ab' : '') : j < i ? 'ok' : j === i ? 'jetzt' : ''}" style="--c:${farbe(id)}"></i>`).join('')}</div>
       ${st === 'geplant' ? `<label class="stk-feld">${icon('calendar')}<span>Baustart</span><input type="date" id="wBaustart" value="${esc(w.baustart || '')}"></label>
         <p class="hint" style="margin:0 0 6px">${w.baustart ? 'Am Tag des Baustarts springt der Status von selbst auf „Baustelle läuft“.' : 'Noch kein Baustart. Trag ihn ein, dann steht er im Kalender und das Projekt ist eingeplant.'}</p>
@@ -1503,6 +1564,7 @@ window.Projekt = (() => {
       ${st === 'angebot' && w.versendetAm && nachfassUeber(w) < 0 ? `<p class="hint" style="margin:0 0 10px">Versendet am ${esc(datumText(w.versendetAm))}</p>` : ''}
       ${st === 'angebot' && w.versendetAm ? nachfassBlock(w) + nachfassFeld(w) : ''}
       ${st === 'abgesagt' && w.absage?.grund ? `<p class="hint" style="margin:0 0 10px">Grund: ${esc(w.absage.grund)} · ${esc(new Date(w.absage.t).toLocaleDateString('de-DE'))}</p>${absageInfoHtml(w)}` : ''}
+      ${zugesagt(st) && uaOffen(w) ? uaHtml(w) : ''}
       ${zugesagt(st) && w.zusageNachweis?.art === 'fehlt' && !zusageUnterschrieben(w) ? `<div class="stk-tipp warn nf-vor nw-fehlt"><span>Nachweis der Zusage fehlt</span><button type="button" class="btn secondary small" data-nwdazu>Nachweis anhängen</button></div>` : ''}
       ${allesErledigt ? `<p class="stk-tipp">${icon('check')} Alle Schritte sind abgehakt. Jetzt abschließen?</p>` : ''}
       ${knoepfe}</div>`;
@@ -1548,12 +1610,13 @@ window.Projekt = (() => {
   async function kundeUnterschreibt(w, list) {
     const A = window.Angebot._intern, kd = w.kundeId ? Kunden.byId(w.kundeId) : null;
     await A.preisliste();
-    const fa = A.texteFuer(w).find((b) => b.fest === 'auftrag'), vzText = String(vorgabe('textVorzeitig') || '').trim(), mitVz = !!vzText && A.privatArt(kd);
+    const a0 = AngebotDaten.aktivSync(w), ntA = a0?.art === 'nachtrag'; // v160: Nachtrag als Angebot (Fokus)
+    const fa = A.texteFuer(w).find((b) => b.fest === 'auftrag'), vzText = String(vorgabe('textVorzeitig') || '').trim(), mitVz = !ntA && !!vzText && A.privatArt(kd);
     const brutto = window.Kalk ? Kalk.gesamt(w, list).brutto : 0, ort = String((kd && Kunden.ort?.(kd)) || '').match(/\b\d{5}\s+([^,]+)/)?.[1]?.trim() || '';
     const bg = document.createElement('div'); bg.className = 'sheet-bg ku-voll';
     bg.innerHTML = `<div class="sheet ku-sheet" role="dialog" aria-label="Auftragserteilung"><div class="sheet-h"><b>${esc(String(fa?.titel || '').trim() || 'Auftragserteilung')}</b><button class="icon-btn" data-zu aria-label="Schließen">${icon('x')}</button></div>
       <div class="ku-in"><p>${esc(String(fa?.text || '').replace(/\{\w+\}/g, '').trim())}</p>
-      <p class="ku-sum">Angebot Nr. ${esc(AngebotDaten.aktivSync(w) ? AngebotDaten.nr(AngebotDaten.aktivSync(w), w) : '')}${brutto ? ` · ${brutto.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € brutto` : ''}</p>
+      <p class="ku-sum">${ntA ? 'Nachtrag' : 'Angebot'} Nr. ${esc(AngebotDaten.aktivSync(w) ? AngebotDaten.nr(AngebotDaten.aktivSync(w), w) : '')}${brutto ? ` · ${brutto.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € brutto` : ''}</p>
       ${mitVz ? `<label class="ku-vz"><input type="checkbox" id="kuVz"> ${esc(vzText.replace(/\{\w+\}/g, ''))}</label>` : ''}
       <label>Ort, Datum</label><input type="text" id="kuOrt" value="${esc([ort, new Date().toLocaleDateString('de-DE')].filter(Boolean).join(', '))}">
       <label>Unterschrift Auftraggeber${kd ? ` (${esc(Kunden.name(kd))})` : ''}</label><canvas class="sig ku-sig" id="kuSig"></canvas>
@@ -1571,19 +1634,21 @@ window.Projekt = (() => {
     });
     if (!ergebnis) return;
     toast('Unterschriebenes Angebot wird erstellt …', 10000);
-    const r = await angebotDateien(w, list, { final: true, unterschrift: ergebnis, datum: w.versendetAm || '' });
+    const r = await angebotDateien(w, list, { final: true, unterschrift: ergebnis, datum: (ntA ? a0.versendetAm : w.versendetAm) || '' });
     if (!r) return;
-    const name = r.ang.name.replace(/^Angebot_/, 'Angebot_unterschrieben_'), uri = r.ang.doc.output('datauristring');
+    const name = r.ang.name.replace(/^Angebot_/, ntA ? 'Nachtrag_unterschrieben_' : 'Angebot_unterschrieben_'), uri = r.ang.doc.output('datauristring');
     const dk = 'wdok:' + w.id + ':' + name.replace(/[^\wäöüÄÖÜß.-]+/g, '_');
-    await kvSet(dk, uri); await kvSet('auftrag:' + w.id, uri);
-    w.dokumente = [...(w.dokumente || []).filter((x) => x.key !== dk), { key: dk, name, t: Date.now(), art: 'angebot-unterschrieben' }];
-    w.auftrag = { name, typ: 'application/pdf', t: Date.now() };
+    await kvSet(dk, uri); if (!ntA) await kvSet('auftrag:' + w.id, uri);
+    w.dokumente = [...(w.dokumente || []).filter((x) => x.key !== dk), { key: dk, name, t: Date.now(), art: ntA ? 'nachtrag-unterschrieben' : 'angebot-unterschrieben' }];
+    if (!ntA) w.auftrag = { name, typ: 'application/pdf', t: Date.now() };
     if (ergebnis.vorzeitig) w.vorzeitig = { t: Date.now(), wer: window.Kalender?.wer?.() || '' };
     const a = AngebotDaten.aktivSync(w), f = a?.fassungen?.find((x) => x.buchstabe === a.buchstabe);
     if (f) { f.unterschrieben = { t: Date.now(), vorzeitig: ergebnis.vorzeitig, dokKey: dk }; await AngebotDaten.speichern(a); }
     await save(w);
     window.Buero?.ablage(w, name, r.ang.doc.output('blob'));
     $('#toast').hidden = true;
+    if (ntA) return true; // v160: Nachtrag, weiter in nachtrag.js
+    if (zugesagt(w.status) && uaOffen0(w)) await unterschriftDa(w, list, 'ipad'); // v151: Zusage mündlich, jetzt unterschrieben
     await neuZeichnen(w);
     if (norm(w.status) === 'angebot') {
       const v = await sheet('Auftrag ist unterschrieben', [{ label: 'Jetzt als zugesagt markieren', sub: 'Weiter mit Auftragsbestätigung und Einplanen', icon: icon('check'), value: 'ja' }, { label: 'Später', icon: icon('x'), value: '' }]);
@@ -1627,12 +1692,17 @@ window.Projekt = (() => {
     }
     for (const h of window.Kalk?.plausi?.(w, list) || []) hinweise.push(h);
     if (geschaetzt && A.privatArt(kd)) hinweise.push(`Lohnanteil bei ${geschaetzt} ${geschaetzt === 1 ? 'Position' : 'Positionen'} nur geschätzt (in der Position bestätigen).`);
-    return { sperre, hinweise };
+    let ku = { n: 0, angefragt: 0, ohneEk: 0, vorschlag: 'bindend' }; try { ku = kalkUnsicher(w, list); } catch (e) { console.warn('Kalkulation sicher/unsicher', e); }
+    return { sperre, hinweise, ku };
   }
   /** Vor Senden, „Als versendet markieren“ und Gesamtangebot: true = weiter. */
   function versandPruefen(w, list, opt = {}) {
-    const { sperre, hinweise } = versandStand(w, list, opt);
-    if (!sperre.length && !hinweise.length) return Promise.resolve(true);
+    const { sperre, hinweise, ku } = versandStand(w, list, opt);
+    // v151 (A2): Zeile „Kalkulation: sicher / unsicher“ wählt bindend oder freibleibend. Fenster auch ohne Hinweise, wenn DOM „unsicher“ vorschlägt und noch nichts gewählt ist.
+    const aA = window.AngebotDaten?.aktivSync?.(w), gesetzt = aA?.bindung === 'bindend' || aA?.bindung === 'freibleibend' ? aA.bindung : '';
+    if (!sperre.length && !hinweise.length && !(ku.vorschlag === 'freibleibend' && !gesetzt)) return Promise.resolve(true);
+    let bwahl = gesetzt || (ku.vorschlag === 'freibleibend' ? 'freibleibend' : window.Angebot._intern.bindungVon(w));
+    const kuText = ku.n ? `DOM schlägt „unsicher“ vor: ${[ku.angefragt ? `${ku.angefragt} ${ku.angefragt === 1 ? 'Position' : 'Positionen'} mit nur angefragtem Sub-Preis` : '', ku.ohneEk ? `${ku.ohneEk} ${ku.ohneEk === 1 ? 'Position' : 'Positionen'} ohne Einkaufspreis` : ''].filter(Boolean).join(', ')}.` : '';
     return new Promise((res) => {
       const bg = document.createElement('div');
       bg.className = 'sheet-bg';
@@ -1640,14 +1710,20 @@ window.Projekt = (() => {
         <div style="padding:0 16px 16px">
         ${sperre.length ? `<p class="hint" style="margin-top:0">Diese Positionen haben noch keinen Preis. Bitte Preis eintragen oder als Bedarf, Alternative oder kostenlos kennzeichnen:</p><ul class="wf-o vp-sperre">${sperre.slice(0, 12).map((s) => `<li>${esc(s)}</li>`).join('')}${sperre.length > 12 ? `<li>und ${sperre.length - 12} weitere</li>` : ''}</ul>` : ''}
         ${hinweise.length ? `<p class="hint" ${sperre.length ? '' : 'style="margin-top:0"'}>${sperre.length ? 'Außerdem:' : 'Bitte kurz prüfen:'}</p><ul class="wf-o vp-hinweise">${hinweise.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
+        ${sperre.length ? '' : `<div class="vp-bind"><span>Kalkulation</span><div class="seg">${[['bindend', 'sicher'], ['freibleibend', 'unsicher']].map(([k, n]) => `<button type="button" data-vpb="${k}" class="${bwahl === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+        <p class="hint vp-bind-h">Sicher: Das Angebot ist bindend (Baustein „Preisbindung“). Unsicher: Das Angebot ist freibleibend, der Vertrag kommt erst mit unserer Auftragsbestätigung zustande (Baustein „Freibleibendes Angebot“).${kuText ? ' ' + esc(kuText) : ''}</p>`}
         ${sperre.length ? `<button class="btn block" data-zu style="margin-top:12px">Zurück zum Angebot</button>`
-        : `<button class="btn block" id="vpOk" style="margin-top:12px">${icon('mail')} Trotzdem senden</button><button class="btn secondary block" data-zu style="margin-top:8px">Zurück zum Angebot</button>`}
+        : `<button class="btn block" id="vpOk" style="margin-top:12px">${icon('mail')} ${hinweise.length ? 'Trotzdem senden' : 'Weiter'}</button><button class="btn secondary block" data-zu style="margin-top:8px">Zurück zum Angebot</button>`}
         </div></div>`;
       document.body.appendChild(bg);
       requestAnimationFrame(() => bg.classList.add('on'));
       const zu = (v) => { bg.remove(); res(v); };
       bg.onclick = (e) => { if (e.target === bg || e.target.closest('[data-zu]')) zu(false); };
-      if ($('#vpOk', bg)) $('#vpOk', bg).onclick = () => zu(true);
+      $$('[data-vpb]', bg).forEach((b) => (b.onclick = () => { bwahl = b.dataset.vpb; $$('[data-vpb]', bg).forEach((x) => x.classList.toggle('on', x === b)); }));
+      if ($('#vpOk', bg)) $('#vpOk', bg).onclick = async () => {
+        try { if (aA && aA.bindung !== bwahl) await window.Angebot._intern.bindungSetzen(w, bwahl, aA); } catch (e) { console.warn('Bindung', e); }
+        zu(true);
+      };
     });
   }
   /** Angebot ohne Teilen-Menü als verschickt festhalten (z. B. ausgedruckt): PDF ablegen, sperren, Nachfassen läuft ab dem Datum. */
@@ -2085,11 +2161,12 @@ window.Projekt = (() => {
   const heuteIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   /** Automatik beim Start: eingeplante Projekte mit erreichtem Baustart auf „Baustelle läuft“ setzen. */
   async function automatik() {
+    if (vorgabe('baustartAutoLaeuft') === 'nein') return;
     const h = heuteIso();
     for (const x of await projectIndex()) {
       if (norm(x.status) !== 'geplant' || !x.baustart || x.baustart > h) continue;
       const w = await kvGet(key(x.id));
-      if (w && norm(w.status) === 'geplant') { w.status = ''; await save(w); }
+      if (w && norm(w.status) === 'geplant') { w.status = ''; (w.verlauf ??= []).push({ st: '', t: Date.now(), auto: true }); await save(w); } // v154: am Baustart-Tag von selbst „Läuft“ (nur Status, keine Nachricht)
     }
   }
 
@@ -2236,7 +2313,7 @@ window.Projekt = (() => {
   const forget = (id) => rooms.delete(id);
   // ---------- Version 144: Zusage mit Nachweis, vorzeitiger Beginn, To-dos nach der Zusage ----------
   /** Gewähltes Angebot nach der Zusage (zugesagt, sonst das aktive). */
-  const gewaehlt = (w) => AngebotDaten.listeSync(w).find((a) => a.status === 'zugesagt') || AngebotDaten.aktivSync(w);
+  const gewaehlt = (w) => AngebotDaten.listeSync(w).find((a) => a.status === 'zugesagt') || (AngebotDaten.aktivSync(w)?.art === 'nachtrag' ? AngebotDaten.listeSync(w)[0] || null : AngebotDaten.aktivSync(w));
   /** Hat der Kunde unterschrieben? Unterschriebenes Angebot abgelegt (w.auftrag) oder Unterschrift am iPad an der Fassung. */
   function zusageUnterschrieben(w) {
     if (w.auftrag) return true;
@@ -2319,12 +2396,14 @@ window.Projekt = (() => {
   const NW_OPT = { titel: 'Nachweis der Zusage', art: 'zusage-nachweis', datei: 'Zusage_Nachweis', telLabel: 'Telefonisch zugesagt', telVorlage: 'textZusageTelefon' };
   /** Nach „Zugesagt“: To-dos anlegen, dann (ohne Unterschrift) nach dem Nachweis fragen. Überspringen = stiller Hinweis. */
   async function nachZusage(w, list) {
-    await zusageTodos(w, list);
-    if (zusageUnterschrieben(w) || (w.zusageNachweis && w.zusageNachweis.art !== 'fehlt')) return;
+    if (zusageUnterschrieben(w) || (w.zusageNachweis && w.zusageNachweis.art !== 'fehlt')) return zusageTodos(w, list);
     const n = await nachweisHolen(w, { ...NW_OPT, titel: 'Nachweis der Zusage (keine Unterschrift)', spaeter: 'Ohne Nachweis weiter, im Projekt steht dann „Nachweis der Zusage fehlt“' });
     w.zusageNachweis = n && n.art !== 'spaeter' ? n : { art: 'fehlt', t: Date.now(), wer: window.Kalender?.wer?.() || '' };
+    if (n?.art === 'telefon') w.zusageMuendlich = { t: n.t, wer: n.wer, notiz: n.notiz }; // v151: telefonisch = mündlich, Unterschrift ausstehend
+    else if (uaOffen0(w)) delete w.zusageMuendlich; // neue Zusage auf anderem Weg: alte mündliche Zusage gilt nicht mehr
     await save(w);
-    if (n && n.art !== 'spaeter') toast(n.art === 'telefon' ? 'Telefonische Zusage vermerkt' : 'Nachweis der Zusage abgelegt');
+    await zusageTodos(w, list);
+    if (n && n.art !== 'spaeter') toast(n.art === 'telefon' ? 'Telefonische Zusage vermerkt. Unterschrift steht noch aus.' : 'Nachweis der Zusage abgelegt');
     await neuZeichnen(w);
   }
   /** Hinweis oder Vorbereiten: Nachweis ansehen bzw. nachträglich anhängen. */
@@ -2371,7 +2450,7 @@ window.Projekt = (() => {
   /** Für To-dos: eine Team-ID, '' = beide (ein To-do, das beide sehen; wer es erledigt, hakt es für beide ab). */
   function projektWer(w) { const ids = ansprechIds(w); return ids.length === 1 ? ids[0] : ''; }
   /** Einplanungs-To-dos (gehen an den Projekt-Ansprechpartner). Spätere Versionen tragen ihre Arten hier ein. */
-  const EINPLAN_ARTEN = ['subBeauftragen', 'subBestaetigung'];
+  const EINPLAN_ARTEN = ['vergabe', 'subBeauftragen', 'subBestaetigung', 'material', 'subErinnerung', 'nachtragAnbieten', 'abnahmeTermin', 'schlussrechnung'];
   /** Ansprechpartner geändert: offene Einplanungs-To-dos des Vorgangs bekommen den neuen Empfänger. */
   async function einplanTodosWer(w) {
     if (!window.Todos?.aendern) return;
@@ -2393,16 +2472,139 @@ window.Projekt = (() => {
     const a = gewaehlt(w), k = Kunden.byId(w.kundeId), kname = Kunden.name(k) || w.customer || 'Kunde';
     const bezug = { kundeId: w.kundeId || '', vorgangId: w.id }, heute = isoHeute();
     const pw = projektWer(w);
-    for (const pid of subIdsVon(a)) {
-      const p = window.Partner?.byId(pid); if (!p) continue;
-      await Todos.anlegen({ text: `Subunternehmer ${Partner.titel(p) || 'Partner'} beauftragen: ${w.titel || 'Projekt'}`, faellig: heute, prio: 'hoch', wer: pw,
-        bezug: { ...bezug, partnerId: pid }, art: 'subBeauftragen', schluessel: `subBeauftragen:${w.id}:${pid}` });
+    // v152 (A4): statt „Subunternehmer … beauftragen“ je Gewerk „Gewerk … vergeben“ (Runde 19 ersetzt Runde 17 B2)
+    for (const e of vergabeGewerke(w, list || (await raeume(w)))) {
+      if (vgStand(e.v) === 'vergeben') continue;
+      await Todos.anlegen({ text: `Gewerk ${e.name} vergeben: ${w.titel || 'Projekt'}`, faellig: heute, prio: 'hoch', wer: pw,
+        bezug, art: 'vergabe', schluessel: `vergabe:${w.id}:${e.g}` });
     }
-    if (!w.auftragsbestaetigung?.gesendetAm) {
-      let vf = ''; try { await window.Angebot._intern.preisliste(); vf = verfasserVon(w, list); } catch {}
-      await Todos.anlegen({ text: `Auftragsbestätigung an ${kname} schicken: ${w.titel || 'Projekt'}`, faellig: heute, prio: 'mittel', wer: teamIdVon(vf),
-        bezug, art: 'auftragsbestaetigung', schluessel: `ab:${w.id}` });
+    // v151 (A3): bindend = Auftragsbestätigung gleich (bei mündlicher Zusage erst, wenn die Unterschrift da ist); freibleibend = erst nach der Vergabe (abTodoNachVergabe)
+    if (uaOffen(w)) await unterschriftTodo(w, list);
+    else if (bindungVon(w) === 'bindend') await abTodoAnlegen(w, list);
+  }
+  // ---------- v151: Zusage mündlich (Unterschrift ausstehend), bindend oder freibleibend (Runde 19, A1–A3) ----------
+  /** Bindung des gewählten Angebots (A2): 'bindend' | 'freibleibend'. */
+  function bindungVon(w) { let a = null; try { a = gewaehlt(w); } catch {} return window.Angebot?._intern?.bindungVon ? Angebot._intern.bindungVon(w, a) : 'bindend'; }
+  /** Kalkulation unsicher? Zählende Positionen mit nur angefragtem bzw. vorläufigem Sub-Preis oder ohne Einkaufspreis (A2). */
+  function kalkUnsicher(w, list) {
+    const A = window.Angebot._intern; let angefragt = 0, ohneEk = 0;
+    for (const r of (list || []).filter((x) => x.angebot?.positionen?.length)) {
+      for (const z of A.summen(r.angebot.positionen, r.angebot.kalk).zeilen) {
+        if (z.zaehlt === false) continue;
+        const K = z.kalk || {};
+        if (K.quelle === 'angefragt' || K.vorl) angefragt++; else if (K.ohne) ohneEk++;
+      }
     }
+    const n = angefragt + ohneEk, ab = Math.max(1, Math.round(+vorgabe('unsicherAbPositionen') || 1));
+    return { n, angefragt, ohneEk, vorschlag: n >= ab ? 'freibleibend' : 'bindend' };
+  }
+  /** Mündlich zugesagt, unterschriebene Auftragserteilung fehlt noch (Status „Unterschrift ausstehend“). */
+  const uaOffen0 = (w) => !!w?.zusageMuendlich && !w.zusageMuendlich.erledigt;
+  const uaOffen = (w) => uaOffen0(w) && !zusageUnterschrieben(w);
+  async function abTodoAnlegen(w, list) {
+    if (!window.Todos || w.auftragsbestaetigung?.gesendetAm) return;
+    const k = Kunden.byId(w.kundeId), kname = Kunden.name(k) || w.customer || 'Kunde';
+    let vf = ''; try { await window.Angebot._intern.preisliste(); vf = verfasserVon(w, list || (await raeume(w))); } catch {}
+    await Todos.anlegen({ text: `Auftragsbestätigung an ${kname} schicken: ${w.titel || 'Projekt'}`, faellig: isoHeute(), prio: 'mittel', wer: teamIdVon(vf),
+      bezug: { kundeId: w.kundeId || '', vorgangId: w.id }, art: 'auftragsbestaetigung', schluessel: `ab:${w.id}` });
+  }
+  /** A3: freibleibendes Angebot → To-do „Auftragsbestätigung schicken“ erst, wenn die Vergabe fertig ist. Ruft die Vergabe (v152). → true, wenn angelegt. */
+  async function abTodoNachVergabe(w, list) {
+    if (bindungVon(w) !== 'freibleibend') return false;
+    await abTodoAnlegen(w, list); return true;
+  }
+  async function unterschriftTodo(w, list) {
+    if (!window.Todos) return;
+    const k = Kunden.byId(w.kundeId), kname = Kunden.name(k) || w.customer || 'Kunde';
+    let vf = ''; try { await window.Angebot._intern.preisliste(); vf = verfasserVon(w, list || (await raeume(w))); } catch {}
+    await Todos.anlegen({ text: `Unterschrift von ${kname} holen: ${w.titel || 'Projekt'}`, faellig: plusTage(vorgabe('unterschriftErinnerungTage')), prio: 'hoch', wer: teamIdVon(vf),
+      bezug: { kundeId: w.kundeId || '', vorgangId: w.id }, art: 'unterschrift', schluessel: `unterschrift:${w.id}` });
+  }
+  /** „Zusage mündlich“: Datum und Notiz, dann zugesagt mit „Unterschrift ausstehend“. Nichts wird verschickt. */
+  async function zusageMuendlich(w, list, setzen) {
+    const r = await notizFrage('Zusage mündlich', 'textZusageMuendlich');
+    if (!r) return;
+    const wer = window.Kalender?.wer?.() || '', t = new Date(r.datum + 'T12:00').getTime();
+    w.zusageMuendlich = { t, wer, notiz: r.notiz };
+    w.zusageNachweis = { art: 'telefon', t, wer, notiz: r.notiz, dokKey: '' };
+    await pdfInDokumente(w);
+    await setzen('geplant');
+    if (zugesagt(w.status)) { try { await zusageTodos(w, list); } catch (e) { console.warn('Nach der Zusage', e); } }
+    toast('Zugesagt, Unterschrift ausstehend. Auftragserteilung schicken oder beim nächsten Termin am iPad unterschreiben lassen.', 5000);
+  }
+  function uaHtml(w) {
+    const z = w.zusageMuendlich, pc = !!window.Tabelle?.istBuero();
+    const g = z.geschickt ? ` · Auftragserteilung geschickt am ${new Date(z.geschickt.t).toLocaleDateString('de-DE')}${z.geschickt.weg ? ' per ' + (Besuch.WEG_NAME[z.geschickt.weg] || z.geschickt.weg) : ''}` : '';
+    return `<div class="ua-karte"><b>Unterschrift ausstehend</b><span>${esc((z.notiz || 'Mündlich zugesagt') + g)}</span>
+      <div class="ua-knoepfe"><button type="button" class="btn small" data-uaschick>${icon('mail')} ${z.geschickt ? 'Nochmal schicken' : 'Auftragserteilung schicken'}</button>
+      ${pc ? '' : `<button type="button" class="btn secondary small" data-uaipad>${icon('edit')} Am iPad unterschreiben lassen</button>`}
+      <button type="button" class="btn secondary small" data-uadok>${icon('upload')} Unterschriebenes Dokument anhängen</button></div>
+      <small class="muted">${pc ? 'Oder die unterschriebene Datei einfach hier hineinziehen. ' : ''}Sobald die Unterschrift da ist, ist der Auftrag zugesagt. DOM schickt nichts von selbst.</small></div>`;
+  }
+  /** Angebot (final, mit Auftragserteilung am Schluss) per Mail, WhatsApp oder als PDF schicken, nur per Tipp. */
+  async function auftragserteilungSchicken(w, list) {
+    const k = Kunden.byId(w.kundeId); if (!k) return toast('Bitte zuerst einen Kunden zuordnen.');
+    const r = await angebotDateien(w, list, { final: true, datum: w.versendetAm || '' });
+    if (!r) return;
+    const name = r.ang.name.replace(/^Angebot_/, 'Auftragserteilung_');
+    const f = new File([r.ang.doc.output('blob')], name, { type: 'application/pdf' });
+    const an = nachfassEmpfaenger(k), nr = aktNr(w, list) || sperrInfo(w).nr || '';
+    const werte = { anrede: Kunden.briefAnrede(k), nr, betreff: w.titel || 'Angebot', kunde: Kunden.name(k) || '', datum: w.versendetAm ? datumText(w.versendetAm) : '' };
+    const weg = await Besuch.nachricht(an, 'Auftragserteilung schicken', textVon('textAuftragserteilungMail', werte), textVon('textAuftragserteilungBetreff', werte),
+      { anhang: f, datei: name.replace(/\.pdf$/i, ''), mail: Kunden.angebotMail(k), mailLabel: 'für Angebote', anschrift: Kunden.postanschrift(k) || undefined });
+    if (!wegGilt(weg)) return;
+    if (w.zusageMuendlich) w.zusageMuendlich.geschickt = { t: Date.now(), weg };
+    await save(w);
+    const kk = Kunden.byId(w.kundeId) || k;
+    kk.zeitleiste = [...(Array.isArray(kk.zeitleiste) ? kk.zeitleiste : []), { id: uid(), t: Date.now(), art: weg === 'mail' ? 'mail' : 'notiz', text: `Auftragserteilung zum Unterschreiben geschickt per ${Besuch.WEG_NAME[weg] || weg}: Angebot ${nr ? nr + ' ' : ''}„${w.titel || 'Angebot'}“`, wer: meinName().split(' ')[0] }];
+    await Kunden.speichern(kk);
+    toast('Vermerkt. Sobald die Unterschrift zurück ist: „Unterschriebenes Dokument anhängen“.', 4500);
+    await neuZeichnen(w);
+  }
+  /** Datei als unterschriebenes Angebot ablegen (auftrag:<id>, w.auftrag). → true */
+  async function auftragDateiAblegen(w, f) {
+    if (f.size > 8e6) { toast('Die Datei ist zu groß (höchstens 8 MB).', 4000); return false; }
+    let data = await fileToDataUrl(f), typ = f.type || 'application/pdf';
+    if (typ.startsWith('image/')) { data = await resize(data, 2200, 'image/jpeg', 0.85); typ = 'image/jpeg'; }
+    await kvSet('auftrag:' + w.id, data);
+    w.auftrag = { name: f.name || 'Angebot unterschrieben', typ, t: Date.now() };
+    return true;
+  }
+  /** „Unterschriebenes Dokument anhängen“: Datei, Foto oder Scan → unterschriebenes Angebot → zugesagt. */
+  async function unterschriftAnhaengen(w, list) {
+    const pc = !!window.Tabelle?.istBuero();
+    const v = await sheet('Unterschriebene Auftragserteilung', [
+      { label: 'Datei', sub: 'PDF oder Bild, z. B. aus der Mail', icon: icon('upload'), value: 'datei' },
+      ...(pc ? [] : [{ label: 'Foto', sub: 'vom unterschriebenen Blatt', icon: icon('camera'), value: 'foto' }]),
+      ...(!pc && window.Geraet?.kann?.('scanner') ? [{ label: 'Dokument scannen', sub: 'Papier, z. B. per Post zurück', icon: icon('file'), value: 'scan' }] : []),
+    ], { suche: '' });
+    if (!v) return;
+    if (v === 'scan') {
+      let data = await Geraet.scannen(); if (!data) return;
+      data = await resize(data, 2200, 'image/jpeg', 0.85);
+      await kvSet('auftrag:' + w.id, data);
+      w.auftrag = { name: 'Angebot_unterschrieben_Scan.jpg', typ: 'image/jpeg', t: Date.now() };
+    } else {
+      const [f] = await pickFiles(v === 'foto' ? { camera: true, accept: 'image/*' } : { accept: 'application/pdf,image/*' });
+      if (!f || !(await auftragDateiAblegen(w, f))) return;
+    }
+    await unterschriftDa(w, list, v);
+    await neuZeichnen(w);
+  }
+  /** Unterschrift ist da (iPad, Datei, Foto, Scan, hineingezogen): „Unterschrift ausstehend“ endet, To-do erledigt, bei bindend To-do Auftragsbestätigung. */
+  async function unterschriftDa(w, list, wie = '') {
+    const war = uaOffen0(w);
+    if (war) w.zusageMuendlich.erledigt = { t: Date.now(), wie };
+    if (!w.isNew) await save(w);
+    if (!war) return;
+    await todoZu(`unterschrift:${w.id}`);
+    if (bindungVon(w) === 'bindend') await abTodoAnlegen(w, list);
+    toast('Unterschrift ist da: Der Auftrag ist zugesagt.', 4000);
+  }
+  /** Für die Ablage per Hineinziehen (buero.js). */
+  async function unterschriftAblegen(w, f) {
+    if (!(await auftragDateiAblegen(w, f))) return false;
+    await unterschriftDa(w, null, 'datei'); return true;
   }
   /** Offenes To-do mit diesem Schlüssel erledigen. */
   async function todoZu(schluessel) {
@@ -2417,8 +2619,11 @@ window.Projekt = (() => {
   async function subAuftragListe(w) {
     if (!window.AngebotDaten) return [];
     await AngebotDaten.liste(w);
-    const a = gewaehlt(w);
-    return [...subIdsVon(a)].filter((id) => window.Partner?.byId(id)).map((pid) => {
+    // v152: erst nach der Vergabe (w.vergabe), dazu schon angelegte Aufträge (ältere Projekte)
+    const ids = new Set();
+    for (const v of Object.values(w.vergabe || {})) if (vgStand(v) === 'vergeben' && v.partnerId) ids.add(v.partnerId);
+    for (const e of w.subAuftraege || []) if (e?.partnerId) ids.add(e.partnerId);
+    return [...ids].filter((id) => window.Partner?.byId(id)).map((pid) => {
       const e = (w.subAuftraege || []).find((x) => x.partnerId === pid) || null;
       return { partnerId: pid, e, stand: e?.stand || 'angefragt' };
     });
@@ -2443,23 +2648,27 @@ window.Projekt = (() => {
   async function subLeistungen(w, pid) {
     const A = window.Angebot._intern; await A.preisliste();
     await AngebotDaten.liste(w);
-    const out = { bereiche: [], summe: 0, ohnePreis: 0 };
+    const out = { bereiche: [], summe: 0, ohnePreis: 0, vereinbart: 0 };
+    // v152: Ist das Gewerk vergeben, gehört die Zeile dem Sub der Vergabe (vereinbarter Preis je Gewerk), sonst wie bisher x.sub
+    const VG = w.vergabe || {}, vgAn = (g) => (vgStand(VG[g]) === 'vergeben' ? VG[g] : null);
+    for (const [g, v] of Object.entries(VG)) if (vgStand(v) === 'vergeben' && v.partnerId === pid && +v.ek > 0) out.vereinbart += +v.ek;
     for (const { r, A: T } of await AngebotDaten.teile(w, gewaehlt(w))) {
-      if (!T.positionen.some((x) => x?.sub?.partnerId === pid)) continue;
       const S = A.summen(T.positionen, T.kalk);
       const zeilen = [];
       for (const z of S.zeilen) {
-        if (z.sub?.partnerId !== pid || ['bedarf', 'alternativ'].includes(z.art)) continue;
+        if (['bedarf', 'alternativ'].includes(z.art)) continue;
+        const vg = vgAn(A.untertitelVon(z));
+        if (vg ? vg.partnerId !== pid : z.sub?.partnerId !== pid) continue;
         const K = z.kalk || {};
-        const ep = K.quelle === 'subpreisliste' ? +K.lohn || 0 : ['subangebot', 'frei'].includes(K.quelle) && !K.ohne ? +K.ekEp || 0 : 0;
+        const ep = vg && out.vereinbart > 0 ? 0 : K.quelle === 'subpreisliste' ? +K.lohn || 0 : ['subangebot', 'frei'].includes(K.quelle) && !K.ohne ? +K.ekEp || 0 : vg ? vgSubEp(z, pid) : 0;
         const gp = Math.round(z.menge * ep * 100) / 100;
-        if (!(ep > 0)) out.ohnePreis++;
-        out.summe += gp;
-        zeilen.push({ text: String(z.it?.text || 'Leistung'), lang: String(z.lang || '').trim(), menge: z.menge, einheit: String(z.it?.einheit || ''), ep, gp });
+        if (!(ep > 0) && !(vg && out.vereinbart > 0)) out.ohnePreis++;
+        if (!(vg && out.vereinbart > 0)) out.summe += gp;
+        zeilen.push({ text: String(z.it?.text || 'Leistung'), lang: String(z.lang || '').trim(), menge: z.menge, einheit: String(z.it?.einheit || ''), ep, gp, vg: !!(vg && out.vereinbart > 0) });
       }
       if (zeilen.length) out.bereiche.push({ name: r.room || roomType(r.roomType)?.name || 'Leistungen', zeilen });
     }
-    out.summe = Math.round(out.summe * 100) / 100;
+    out.summe = Math.round((out.summe + out.vereinbart) * 100) / 100;
     return out;
   }
   const subWerte = (w, p) => {
@@ -2529,14 +2738,14 @@ window.Projekt = (() => {
             y = await platz(y, 4.3 * ls.length + 3.6 * lang.length + 2);
             t(mehrere ? `${bi}.${pi}` : String(pi), C.pos, y); t(ls, C.txt, y);
             t(String(z.menge).replace('.', ','), C.menge, y, { align: 'right' }); t(z.einheit, C.einh, y);
-            t(z.ep > 0 ? eur(z.ep) : 'nach Absprache', C.ep, y, { align: 'right' }); t(z.ep > 0 ? eur(z.gp) : '', C.gp, y, { align: 'right' });
+            t(z.ep > 0 ? eur(z.ep) : z.vg ? '' : 'nach Absprache', C.ep, y, { align: 'right' }); t(z.ep > 0 ? eur(z.gp) : '', C.gp, y, { align: 'right' });
             y += 4.3 * ls.length;
             if (lang.length) { doc.setFontSize(8); doc.setTextColor(100); t(lang, C.txt, y - 0.6); doc.setTextColor(30); y += 3.6 * lang.length; }
             doc.setDrawColor(230); doc.line(M, y - 1.8, R, y - 1.8); y += 1.6;
           }
         }
         y = await platz(y, 12);
-        doc.setFont('helvetica', 'bold'); doc.setFontSize(10); t('Summe netto', C.txt, y + 2); t(eur(L.summe), C.gp, y + 2, { align: 'right' }); doc.setFont('helvetica', 'normal'); y += 8;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(10); t(L.vereinbart > 0 ? 'Vereinbarter Preis netto' : 'Summe netto', C.txt, y + 2); t(eur(L.summe), C.gp, y + 2, { align: 'right' }); doc.setFont('helvetica', 'normal'); y += 8;
         doc.setFontSize(9); doc.setTextColor(90);
         if (L.ohnePreis) { t('Positionen ohne Preis: nach Absprache bzw. Ihrem Angebot.', C.txt, y); y += 5; }
         if (zahl) { y = await platz(y, 6); t('Zahlungsbedingungen: ' + zahl, C.txt, y); y += 5; }
@@ -2599,7 +2808,7 @@ window.Projekt = (() => {
     await save(w);
     await saZeitleiste(p, `Auftrag ${neu ? '' : 'nochmal '}geschickt per ${Besuch.WEG_NAME[weg] || weg}: Projekt „${werte.projekt}“`, weg === 'mail' ? 'mail' : 'notiz');
     await todoZu(`subBeauftragen:${w.id}:${pid}`);
-    if (neu && window.Todos) await Todos.anlegen({ text: `Bestätigung von ${werte.sub} eintragen: ${werte.projekt}`, faellig: plusTage(vorgabe('subBestaetigungTage')), prio: 'mittel', wer: projektWer(w),
+    if (neu && window.Todos) await Todos.anlegen({ text: `${werte.sub} nachhaken: Auftrag bestätigen lassen (${werte.projekt})`, faellig: plusTage(vorgabe('subBestaetigungTage')), prio: 'mittel', wer: projektWer(w),
       bezug: { kundeId: w.kundeId || '', vorgangId: w.id, partnerId: pid }, art: 'subBestaetigung', schluessel: `subBestaetigung:${w.id}:${pid}` });
     toast(neu ? `${werte.sub}: beauftragt` : 'Vermerkt');
     await neuZeichnen(w);
@@ -2632,6 +2841,7 @@ window.Projekt = (() => {
             <span class="sa-schritte">${SA_STAND.map(([id, n]) => `<i class="${rang(stand) >= rang(id) ? 'on' : ''}">${n}</i>`).join('')}</span></div>
           ${info ? `<small class="muted">${esc(info)}</small>` : ''}
           ${chk.ok || stand === 'bestaetigt' ? '' : `<p class="sa-48b">${esc(chk.text)}</p>`}
+          ${window.Vorbereiten?.subZeile(w, pid) || ''}
           <div class="sa-knoepfe">
             ${stand === 'angefragt' ? knopf('data-saneu', e?.dokKey ? 'Neu erstellen' : 'Auftrag erstellen', 'file', !!e?.dokKey) : ''}
             ${e?.dokKey ? knopf('data-saans', 'Ansehen', 'eye') : ''}
@@ -2643,18 +2853,198 @@ window.Projekt = (() => {
     $$('[data-saneu]', el).forEach((b) => (b.onclick = () => subAuftragErstellen(w, b.dataset.saneu).catch((e) => { console.error(e); toast('Auftrag ging nicht: ' + e.message, 5000); })));
     $$('[data-sasend]', el).forEach((b) => (b.onclick = () => subAuftragSenden(w, b.dataset.sasend)));
     $$('[data-sabest]', el).forEach((b) => (b.onclick = () => subAuftragBestaetigt(w, b.dataset.sabest)));
+    window.Vorbereiten?.binden(el, w, () => neuZeichnen(w)); // v153: Erinnern, Antwort erhalten
     $$('[data-saans]', el).forEach((b) => (b.onclick = async () => {
       const e = (w.subAuftraege || []).find((x) => x.partnerId === b.dataset.saans); const d = (w.dokumente || []).find((x) => x.key === e?.dokKey);
       if (d) await dateiZeigen(await kvGet(d.key), d);
+    }));
+  }
+  // ---------- v152: Vergabe je Gewerk (Runde 19, A4/A5; ersetzt Runde 17 B2 „Sub direkt nach der Zusage beauftragen“) ----------
+  // w.vergabe = { [gewerk]: { stand: 'angefragt'|'vergeben', partnerId, selbst, ek, mat, vk, t, wer, anfragen: [{ partnerId, t }], angebote: [{ partnerId, ek, t }] } }
+  // Gewerk = Untertitel der Position (x.gewerk > z.kalk.g, sonst „Weitere Leistungen“, UT_SONST). Erst nach dem Vergeben gibt es den Auftrag an den Sub (v147).
+  const VG_STAND = [['offen', 'offen'], ['angefragt', 'angefragt'], ['vergeben', 'vergeben']];
+  const vgStand = (v) => (v?.stand === 'vergeben' ? 'vergeben' : v?.stand === 'angefragt' || v?.anfragen?.length ? 'angefragt' : 'offen');
+  const r2v = (x) => Math.round((+x || 0) * 100) / 100;
+  /** Gewerke des gewählten Angebots (Räume mit ihrem Angebotsteil): [{ g, name, vk, zeilen, v, vorschlag }]. Bedarf und Alternative zählen nicht. */
+  function vergabeGewerke(w, list) {
+    const A = window.Angebot?._intern; if (!A?.summen) return [];
+    const m = new Map();
+    for (const r of (list || []).filter((x) => x?.angebot?.positionen?.length)) {
+      for (const z of A.summen(r.angebot.positionen, r.angebot.kalk).zeilen) {
+        if (['bedarf', 'alternativ'].includes(z.art)) continue;
+        const g = A.untertitelVon(z);
+        if (!m.has(g)) m.set(g, { g, name: A.untertitelName(g), vk: 0, zeilen: [], raeume: [] });
+        const e = m.get(g); e.vk += +z.gp || 0; e.zeilen.push(z); if (!e.raeume.includes(r.id)) e.raeume.push(r.id);
+      }
+    }
+    return [...m.values()].map((e) => ({ ...e, vk: r2v(e.vk), v: w?.vergabe?.[e.g] || null, vorschlag: vgVorschlag(e) }));
+  }
+  /** Vorschlag: Subs aus dem Angebot (x.sub), danach Partner, deren Gewerk passt. Gesperrte nicht. */
+  function vgVorschlag(e) {
+    const out = [], P = window.Partner; if (!P) return out;
+    const ok = (p) => p && !window.Sperre?.ist?.(p);
+    for (const z of e.zeilen) { const id = z.sub?.partnerId; if (id && !out.some((x) => x.id === id) && ok(P.byId(id))) out.push({ id, warum: 'aus dem Angebot' }); }
+    const gl = String(e.g || '').toLowerCase();
+    for (const p of P.liste?.() || []) if (ok(p) && !out.some((x) => x.id === p.id) && (p.gewerke || []).some((y) => String(y.name || '').toLowerCase() === gl)) out.push({ id: p.id, warum: 'passt zum Gewerk' });
+    return out;
+  }
+  /** Preis des Subs je Einheit: seine Zeile im Angebot, sonst seine Preisliste (kleinster Preis über alle Stufen). */
+  function vgSubEp(z, pid) {
+    const K = z.kalk || {}, mu = vgMatUns(z);
+    if (z.sub?.partnerId === pid) return K.quelle === 'subpreisliste' ? +K.lohn || 0 : K.quelle === 'angefragt' ? 0 : Math.max(0, (+K.ekEp || 0) - mu);
+    const p = window.Partner?.byId(pid), l = p && window.SubProfil ? SubProfil.preiseFuer(p, z.nr) : [];
+    return l.length ? Math.min(...l) : 0;
+  }
+  const vgMatUns = (z) => { const K = z.kalk || {}; return ['vorlage', 'subpreisliste'].includes(K.quelle) && !K.matSub ? +K.mat || 0 : 0; };
+  /** Einkauf beim Sub für ein Gewerk: { ek, mat (unser Material), fehlt (Positionen ohne Preis) }; '' = selbst (Einkauf der Kalkulation). */
+  function vgPreis(e, pid) {
+    let ek = 0, mat = 0, fehlt = 0;
+    for (const z of e.zeilen) {
+      const menge = +z.menge || 0;
+      if (!pid) { ek += menge * (+z.kalk?.ekEp || 0); continue; }
+      const ep = vgSubEp(z, pid), mu = vgMatUns(z);
+      if (!(ep > 0)) fehlt++;
+      ek += menge * ep; mat += menge * mu;
+    }
+    return { ek: r2v(ek), mat: r2v(mat), fehlt };
+  }
+  const vgName = (v) => (v?.selbst ? 'selbst' : Partner.titel(Partner.byId(v?.partnerId)) || 'Sub');
+  const vgMargeText = (e, v) => { const ro = r2v(e.vk - (+v.ek || 0) - (+v.mat || 0)); return `Verkauft ${eur2(e.vk)}, ${v.selbst ? 'Einkauf selbst' : vgName(v)} ${eur2(v.ek)}${+v.mat > 0 ? `, unser Material ${eur2(v.mat)}` : ''}, Rohertrag ${eur2(ro)}`; };
+  /** Partner mit Aufgaben im Projekt: vergebene Subs (sonst die Subs aus dem Angebot) und schon angelegte Aufträge. */
+  function subBeteiligt(w) {
+    const ids = new Set(), vg = Object.values(w?.vergabe || {});
+    if (vg.some((v) => vgStand(v) === 'vergeben')) { for (const v of vg) if (vgStand(v) === 'vergeben' && v.partnerId) ids.add(v.partnerId); }
+    else { try { for (const id of subIdsVon(gewaehlt(w))) ids.add(id); } catch {} }
+    for (const e of w?.subAuftraege || []) if (e?.partnerId) ids.add(e.partnerId);
+    return ids;
+  }
+  const zahlLesen = (s) => { let t = String(s || '').replace(/[€\s]/g, ''); if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); const n = +t; return isFinite(n) ? n : NaN; };
+  /** Fenster: Einkaufspreis eintragen, Rohertrag sofort sichtbar. → Zahl oder null */
+  function vgPreisFrage(titel, e, vor, mat, knopf, hinweis = '') {
+    return new Promise((res) => {
+      const bg = document.createElement('div'); bg.className = 'sheet-bg';
+      bg.innerHTML = `<div class="sheet vg-sheet" role="dialog" aria-label="${esc(titel)}"><div class="sheet-h"><b>${esc(titel)}</b><button class="icon-btn" data-zu aria-label="Schließen">${icon('x')}</button></div>
+        <div class="kform" style="padding:0 16px 16px">
+          <label for="vgEk">Einkaufspreis netto für das Gewerk ${esc(e.name)}</label><input type="text" inputmode="decimal" id="vgEk" value="${vor > 0 ? esc(String(vor).replace('.', ',')) : ''}" placeholder="z. B. 4500" autocomplete="off">
+          ${hinweis ? `<p class="hint">${esc(hinweis)}</p>` : ''}
+          <p class="vg-marge" id="vgMarge"></p>
+          <button class="btn block" id="vgOk" style="margin-top:10px">${icon('check')} ${esc(knopf)}</button></div></div>`;
+      document.body.appendChild(bg); requestAnimationFrame(() => bg.classList.add('on'));
+      const zeig = () => { const n = zahlLesen($('#vgEk', bg).value); $('#vgMarge', bg).textContent = isFinite(n) && $('#vgEk', bg).value.trim() ? `Verkauft ${eur2(e.vk)} · Einkauf ${eur2(n)}${mat > 0 ? ` · unser Material ${eur2(mat)}` : ''} · Rohertrag ${eur2(e.vk - n - mat)}` : `Verkauft ${eur2(e.vk)}`; };
+      const zu = (v) => { bg.remove(); res(v); };
+      bg.onclick = (ev) => { if (ev.target === bg || ev.target.closest('[data-zu]')) zu(null); };
+      $('#vgEk', bg).oninput = zeig; zeig();
+      $('#vgOk', bg).onclick = () => { const n = zahlLesen($('#vgEk', bg).value); if (!isFinite(n) || n < 0 || !$('#vgEk', bg).value.trim()) return toast('Bitte den Einkaufspreis eintragen.'); zu(r2v(n)); };
+      setTimeout(() => $('#vgEk', bg)?.focus(), 80);
+    });
+  }
+  const vgEintrag = (w, g) => { w.vergabe = w.vergabe && typeof w.vergabe === 'object' ? w.vergabe : {}; return (w.vergabe[g] ??= {}); };
+  /** Sub wählen: Vorschläge, angefragte (mit Preis), „Anderer …“, optional „Machen wir selbst“. → pid | '__selbst' | null */
+  async function vgSubWaehlen(e, titel, selbst) {
+    const v = e.v || {}, ang = v.angebote || [];
+    const ids = [...ang.map((a) => a.partnerId), ...(v.anfragen || []).map((a) => a.partnerId), ...e.vorschlag.map((x) => x.id)].filter((id, i, l) => l.indexOf(id) === i && Partner.byId(id));
+    const items = ids.map((id) => {
+      const a = ang.find((x) => x.partnerId === id), vs = e.vorschlag.find((x) => x.id === id), pz = vgPreis(e, id);
+      const preis = a ? `Angebot ${eur2(a.ek)}` : pz.ek > 0 ? `Preis ${eur2(pz.ek)}${pz.fehlt ? ` (${pz.fehlt} ohne Preis)` : ''}` : 'noch kein Preis';
+      return { label: Partner.titel(Partner.byId(id)) || 'Partner', sub: [vs?.warum, (v.anfragen || []).some((x) => x.partnerId === id) ? 'angefragt' : '', preis].filter(Boolean).join(' · '), icon: icon('user'), value: id };
+    });
+    const w2 = await sheet(titel, [...items, { label: 'Anderer Subunternehmer …', sub: 'aus der Liste wählen', icon: icon('users'), value: '__anderer' },
+      ...(selbst ? [{ label: 'Machen wir selbst', sub: 'Einkauf wie kalkuliert', icon: icon('home'), value: '__selbst' }] : [])]);
+    if (!w2) return null;
+    if (w2 === '__anderer') return (await Partner.waehlen()) || null;
+    if (w2 !== '__selbst') { const p = Partner.byId(w2); if (window.Sperre?.ist?.(p) && !(await Sperre.pruefen(p, 'Gewerk vergeben', Partner.speichern))) return null; }
+    return w2;
+  }
+  async function vergabeVergeben(w, list, g) {
+    const e = vergabeGewerke(w, list).find((x) => x.g === g); if (!e) return;
+    const pid = await vgSubWaehlen(e, `Gewerk ${e.name} vergeben an`, true); if (!pid) return;
+    const selbst = pid === '__selbst', ang = (e.v?.angebote || []).find((a) => a.partnerId === pid), pz = vgPreis(e, selbst ? '' : pid);
+    const vor = ang ? ang.ek : pz.ek;
+    const ek = await vgPreisFrage(selbst ? `${e.name}: machen wir selbst` : `${e.name} an ${Partner.titel(Partner.byId(pid))}`, e, vor, selbst ? 0 : pz.mat, 'Vergeben',
+      selbst ? 'Vorausgefüllt mit dem Einkauf der Kalkulation.' : ang ? 'Vorausgefüllt mit seinem Angebot.' : pz.fehlt ? `Vorausgefüllt aus Angebot und Preisliste, ${pz.fehlt} ${pz.fehlt === 1 ? 'Position hat' : 'Positionen haben'} keinen Preis des Subs. Bitte den echten Preis eintragen.` : 'Vorausgefüllt aus Angebot und Preisliste des Subs. Bitte den echten Preis eintragen.');
+    if (ek === null) return;
+    const v = vgEintrag(w, g);
+    Object.assign(v, { stand: 'vergeben', partnerId: selbst ? '' : pid, selbst, ek, mat: selbst ? 0 : pz.mat, vk: e.vk, t: Date.now(), wer: window.Kalender?.wer?.() || '' });
+    await save(w);
+    if (!selbst) { try { await saZeitleiste(Partner.byId(pid), `Gewerk ${e.name} vergeben: Projekt „${w.titel || 'Projekt'}“, ${eur2(ek)} netto`); } catch (er) { console.warn(er); } }
+    await todoZu(`vergabe:${w.id}:${g}`);
+    const offen = vergabeGewerke(w, list).filter((x) => vgStand(x.v) !== 'vergeben');
+    if (!offen.length && (await abTodoNachVergabe(w, list))) toast('Alle Gewerke vergeben. To-do „Auftragsbestätigung schicken“ ist angelegt.', 5000);
+    else toast(`${e.name} vergeben. ${vgMargeText(e, v)}`, 5000);
+    await neuZeichnen(w);
+  }
+  async function vergabeAnfragen(w, list, g) {
+    const e = vergabeGewerke(w, list).find((x) => x.g === g); if (!e) return;
+    const pid = await vgSubWaehlen(e, `Gewerk ${e.name}: wen anfragen?`, false); if (!pid) return;
+    let bilder = [];
+    try { const k = Kunden.byId(w.kundeId); if (k) bilder = (await Bilder.laden(k.id, w.objektId || '')).bilder.filter((b) => b.projektId === w.id); } catch {}
+    const ok = await Pruefen.anSub(w, list, bilder, { pid, bereiche: e.raeume }); // nur die Bereiche mit diesem Gewerk
+    if (!ok) return;
+    const v = vgEintrag(w, g);
+    if (v.stand !== 'vergeben') v.stand = 'angefragt';
+    v.anfragen = [...(v.anfragen || []).filter((x) => x.partnerId !== pid), { partnerId: pid, t: Date.now() }];
+    await save(w);
+    await neuZeichnen(w);
+  }
+  async function vergabePreisEintragen(w, list, g) {
+    const e = vergabeGewerke(w, list).find((x) => x.g === g); if (!e) return;
+    const l = (e.v?.anfragen || []).filter((x) => Partner.byId(x.partnerId));
+    let pid = l[0]?.partnerId;
+    if (l.length > 1) pid = await sheet('Preis von wem?', l.map((x) => ({ label: Partner.titel(Partner.byId(x.partnerId)), sub: (e.v.angebote || []).find((a) => a.partnerId === x.partnerId) ? 'Preis schon eingetragen' : 'noch kein Preis', icon: icon('user'), value: x.partnerId })));
+    if (!pid) return;
+    const alt = (e.v.angebote || []).find((a) => a.partnerId === pid);
+    const ek = await vgPreisFrage(`Angebot von ${Partner.titel(Partner.byId(pid))}`, e, alt?.ek || 0, vgPreis(e, pid).mat, 'Preis eintragen', 'Preis aus seinem Angebot, netto. Danach vergleichen und vergeben.');
+    if (ek === null) return;
+    const v = vgEintrag(w, g);
+    v.angebote = [...(v.angebote || []).filter((a) => a.partnerId !== pid), { partnerId: pid, ek, t: Date.now() }];
+    await save(w);
+    await neuZeichnen(w);
+  }
+  /** Abschnitt „Vergabe“ in der Projekt-Übersicht: je Gewerk offen → angefragt → vergeben, Vorschlag, Vergleich, Marge. */
+  async function vergabeKarte(el, w, list) {
+    if (!['geplant', ''].includes(norm(w.status))) { el.innerHTML = ''; return; }
+    const A = window.Angebot._intern; await A.preisliste();
+    const l = vergabeGewerke(w, list);
+    if (!el.isConnected) return;
+    if (!l.length) { el.innerHTML = ''; return; }
+    const rang = (s) => VG_STAND.findIndex(([id]) => id === s);
+    const n = l.filter((e) => vgStand(e.v) === 'vergeben').length;
+    el.innerHTML = `<div class="sec-h"><h2>Vergabe</h2><span class="count">${n}/${l.length}</span></div>
+      <div class="card sa-karte vg-karte"><ul class="sa-l">${l.map((e) => {
+        const st = vgStand(e.v), v = e.v || {};
+        const ang = (v.angebote || []).slice().sort((a, b) => a.ek - b.ek);
+        const vs = e.vorschlag[0];
+        const info = st === 'vergeben' ? `<p class="vg-marge">${esc(vgMargeText(e, v))}</p>`
+          : `<small class="muted">${esc([`Verkauft ${eur2(e.vk)}`, vs ? `Vorschlag: ${Partner.titel(Partner.byId(vs.id))} (${vs.warum})` : 'Noch kein passender Sub'].join(' · '))}</small>`;
+        const vergl = st !== 'vergeben' && (v.anfragen || []).length ? `<ul class="vg-vergl">${(v.anfragen || []).map((x) => ({ x, a: ang.find((a) => a.partnerId === x.partnerId) })).sort((p, q) => (p.a ? p.a.ek : 1e12) - (q.a ? q.a.ek : 1e12))
+          .map(({ x, a }) => `<li>${esc(Partner.titel(Partner.byId(x.partnerId)) || 'Partner')}: ${a ? `${esc(eur2(a.ek))} · Rohertrag ${esc(eur2(e.vk - a.ek - vgPreis(e, x.partnerId).mat))}` : 'noch kein Preis'}</li>`).join('')}</ul>` : '';
+        const knopf = (attr, txt, ic, zweit = true) => `<button type="button" class="btn ${zweit ? 'secondary ' : ''}small" ${attr}="${esc(e.g)}">${icon(ic)} ${txt}</button>`;
+        return `<li class="sa-z vg-z" data-vg="${esc(e.g)}">
+          <div class="sa-kopf"><b>${esc(e.name)}</b><span class="sa-schritte">${VG_STAND.map(([id, nn]) => `<i class="${rang(st) >= rang(id) ? 'on' : ''}">${nn}</i>`).join('')}</span></div>
+          ${info}${vergl}
+          <div class="sa-knoepfe">
+            ${st !== 'vergeben' ? knopf('data-vgvg', 'Vergeben', 'check', false) + knopf('data-vganf', 'Anfragen', 'mail') : ''}
+            ${st === 'angefragt' ? knopf('data-vgpr', 'Preis eintragen', 'euro') : ''}
+            ${st === 'vergeben' ? knopf('data-vgweg', 'Ändern', 'edit') : ''}
+          </div></li>`;
+      }).join('')}</ul>
+      <p class="hint" style="margin:6px 0 0">${n < l.length ? 'Erst vergeben, dann unten den Auftrag an den Sub schicken. ' : ''}Der echte Einkauf zeigt gleich den Rohertrag. DOM schickt nichts von selbst.</p></div>`;
+    const fehler = (er) => { console.error(er); toast('Ging nicht: ' + er.message, 5000); };
+    $$('[data-vgvg]', el).forEach((b) => (b.onclick = () => vergabeVergeben(w, list, b.dataset.vgvg).catch(fehler)));
+    $$('[data-vganf]', el).forEach((b) => (b.onclick = () => vergabeAnfragen(w, list, b.dataset.vganf).catch(fehler)));
+    $$('[data-vgpr]', el).forEach((b) => (b.onclick = () => vergabePreisEintragen(w, list, b.dataset.vgpr).catch(fehler)));
+    $$('[data-vgweg]', el).forEach((b) => (b.onclick = async () => {
+      const v = w.vergabe?.[b.dataset.vgweg]; if (!v) return;
+      if (!confirm('Vergabe dieses Gewerks zurücknehmen? Ein schon erstellter Auftrag an den Sub bleibt, wie er ist.')) return;
+      v.stand = (v.anfragen || []).length ? 'angefragt' : 'offen'; delete v.partnerId; delete v.ek; delete v.mat; delete v.selbst;
+      await save(w); await neuZeichnen(w);
     }));
   }
   // ---------- v148: Dringlichkeit gelb, Baustart mitteilen, Vorauszahlung (Runde 17, B3 B4 B5 B7) ----------
   const tageBis = (iso) => (iso ? -seitTagen(iso) : null);
   /** Subs des Projekts (Preise im gewählten Angebot oder in w.subAuftraege), die noch nicht bestätigt haben. Braucht AngebotDaten im Speicher. */
   function subOffenIds(w) {
-    let ids = new Set();
-    try { ids = subIdsVon(gewaehlt(w)); } catch {}
-    for (const e of w?.subAuftraege || []) if (e?.partnerId) ids.add(e.partnerId);
+    const ids = subBeteiligt(w);
     return [...ids].filter((id) => window.Partner?.byId(id) && (w.subAuftraege || []).find((e) => e.partnerId === id)?.stand !== 'bestaetigt');
   }
   const subOffenNamen = (w) => subOffenIds(w).map((id) => Partner.titel(Partner.byId(id))).filter(Boolean).join(', ');
@@ -2665,6 +3055,11 @@ window.Projekt = (() => {
     const v = vorgabe('subBestaetigungVorBaustart'), N = v === '' || v === null || v === undefined ? 5 : +v;
     if (!(tageBis(x.baustart) <= N)) return 0;
     return x.subOffen !== undefined ? +x.subOffen || 0 : subOffenIds(x).length;
+  }
+  /** Kleine Hinweise in Projektlisten (Karte, PC-Tabelle, Dashboard): Unterschrift ausstehend (v151), Sub-Bestätigung fehlt (v148). */
+  function listeHinweise(x) {
+    const vg = +x?.vgOffen || 0;
+    return (x?.ua ? ' <span class="pc-gelb pc-ua">Unterschrift ausstehend</span>' : '') + (+x?.erinOffen ? ' <span class="pc-gelb pc-erin">Sub hat nicht geantwortet</span>' : '') + (vg ? ` <span class="pc-gelb pc-vg">${vg === 1 ? '1 Gewerk' : vg + ' Gewerke'} nicht vergeben</span>` : '') + (subGelb(x) ? ' <span class="pc-gelb">Sub-Bestätigung fehlt</span>' : '');
   }
   function subGelbHtml(w) {
     const n = subGelb(w); if (!n) return '';
@@ -2684,8 +3079,7 @@ window.Projekt = (() => {
     const out = [], k = Kunden.byId(w.kundeId);
     if (k) out.push({ an: 'kunde', kunde: true, name: Kunden.name(k) || 'Kunde' });
     if (window.AngebotDaten) await AngebotDaten.liste(w);
-    let ids = new Set(); try { ids = subIdsVon(gewaehlt(w)); } catch {}
-    for (const e of w.subAuftraege || []) if (e?.partnerId) ids.add(e.partnerId);
+    const ids = subBeteiligt(w);
     for (const id of ids) {
       const p = window.Partner?.byId(id); if (!p) continue;
       const e = (w.subAuftraege || []).find((x) => x.partnerId === id);
@@ -3130,7 +3524,7 @@ window.Projekt = (() => {
     return w2;
   }
 
-  return { absageFragen, absageWiedervorlage, absageAbw, alsVorlageKopieren, plusMonate, automatik, anlegen, angebotVersendet, gesperrt, gesperrtFrage, angebotKopieren, dateiZeigen, nachfassen, nachfassTage, nachfassFaellig, nachfassUeber, nachfassStaffel, nachfassFuerMich, nachfassStand, nachfassVorschlag, nachgefasst, nachfassNachricht, nachfassEmpfaenger, subAbsageListe, verfasserVon, teamIdVon, zusageUnterschrieben, zusageTodos, nachweisText, ansprechName, ansprechIds, projektWer, einplanTodosWer, EINPLAN_ARTEN, subAuftragListe, subLeistungen, subAuftragPdf, frei48b, subGelb, subOffenIds, bsEmpfaenger, bpKalender, bpEnde, bpEinsatzSatz, vzHinweis, seitTagen, STATUS, ANGEBOT, ALLE, PHASEN, phase, farbe, pill, norm, zugesagt, statusName, statusKurz, raumAngebot, angebotMerken, forget, neu, neuDirekt, neuFuer, kundeUebernehmen, oeffnen, view, mappeView, moodboardView, migrate, raum, raeume, raumGespeichert, raumEntfernt, save, wahl, PKG_IDS, _intern: { gesamtDoc, kundeUnterschreibt, wegFragen, wegText, versandStand, versandPruefen, sendenMitMappe, alsVersendet, angebotSpeichern, titel, addRoom, raumAusScan, raumAnlegen, reiterSetzen, auftragsbestaetigung } };
+  return { vergabeGewerke, vergabeStand: vgStand, vergabePreis: vgPreis, subBeteiligt, unterschriftOffen: uaOffen, unterschriftAblegen, abTodoNachVergabe, bindungVon, kalkUnsicher, zusageMuendlich, listeHinweise, absageFragen, absageWiedervorlage, absageAbw, alsVorlageKopieren, plusMonate, automatik, anlegen, angebotVersendet, gesperrt, gesperrtFrage, angebotKopieren, dateiZeigen, nachfassen, nachfassTage, nachfassFaellig, nachfassUeber, nachfassStaffel, nachfassFuerMich, nachfassStand, nachfassVorschlag, nachgefasst, nachfassNachricht, nachfassEmpfaenger, subAbsageListe, verfasserVon, teamIdVon, zusageUnterschrieben, zusageTodos, nachweisText, ansprechName, ansprechIds, projektWer, einplanTodosWer, EINPLAN_ARTEN, subAuftragListe, subLeistungen, subAuftragPdf, frei48b, subGelb, subOffenIds, bsEmpfaenger, bpKalender, bpEnde, bpEinsatzSatz, vzHinweis, seitTagen, STATUS, ANGEBOT, ALLE, PHASEN, phase, farbe, pill, norm, zugesagt, statusName, statusKurz, raumAngebot, angebotMerken, forget, neu, neuDirekt, neuFuer, kundeUebernehmen, oeffnen, view, mappeView, moodboardView, migrate, raum, raeume, raumGespeichert, raumEntfernt, save, wahl, PKG_IDS, _intern: { angebotDateien, nachweisHolen, nachweisAblegen, datumFrage, saZeitleiste, gesamtDoc, kundeUnterschreibt, wegFragen, wegText, versandStand, versandPruefen, sendenMitMappe, alsVersendet, angebotSpeichern, titel, addRoom, raumAusScan, raumAnlegen, reiterSetzen, auftragsbestaetigung } };
 })();
 // Ältere Aufrufe (PR „Wohnungen“) laufen weiter
 window.Wohnung = { neu: () => Projekt.neu(), oeffnen: (id) => Projekt.oeffnen(id), view: () => Projekt.view(), raumGespeichert: (p) => Projekt.raumGespeichert(p), raumEntfernt: (p) => Projekt.raumEntfernt(p) };

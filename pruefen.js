@@ -236,11 +236,11 @@ window.Pruefen = (() => {
   }
 
   // ---------- An Sub schicken (ein Blatt ohne Preise und ohne interne Notizen) ----------
-  async function anSub(w, list, bilder) {
-    const pid = await window.Partner?.waehlen(); if (!pid) return false;
+  async function anSub(w, list, bilder, opt = {}) {
+    const pid = opt.pid || (await window.Partner?.waehlen()); if (!pid) return false; // v152: Vergabe wählt den Sub vorher
     const p = Partner.byId(pid); if (!p) return false;
-    let ber = list;
-    if (list.length > 1) {
+    let ber = opt.bereiche?.length ? list.filter((r) => opt.bereiche.includes(r.id)) : list;
+    if (!opt.bereiche?.length && list.length > 1) {
       const v = await sheet('Welche Bereiche?', [{ label: 'Alle Bereiche', value: '__alle' }, ...list.map((r) => ({ label: titel(r), value: r.id }))]);
       if (!v) return false;
       if (v !== '__alle') ber = list.filter((r) => r.id === v);
