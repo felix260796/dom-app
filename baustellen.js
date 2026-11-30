@@ -65,7 +65,7 @@ window.Baustellen = (() => {
     const daten = l.map(({ x, w }) => ({ x, w, heute: daAm(w, h, termine), morgen: daAm(w, m, termine), f: fortVon(w), d: dringend(x, w) }));
     const pc = window.Tabelle?.istBuero();
     main().innerHTML = `<div class="bsl-kopf"><span class="muted">${l.length ? `${daten.filter((e) => Projekt.norm(e.x.status) === '').length} laufend · ${daten.filter((e) => Projekt.norm(e.x.status) === 'geplant').length} starten bald` : ''}</span>
-        <button type="button" class="btn secondary small" id="bslKarte">${icon('map')} Auf der Karte</button></div>
+        <span class="bsl-kn">${l.length && window.Rundgang ? `<button type="button" class="btn small" id="bslAuf">${icon('mic')} Baustelle aufnehmen</button>` : ''}<button type="button" class="btn secondary small" id="bslKarte">${icon('map')} Auf der Karte</button></span></div>
       ${!l.length ? `<div class="empty-state">${icon('home')}<b>Gerade keine Baustelle</b><span>Hier stehen laufende Baustellen und alle, deren Baustart in den nächsten ${esc(String(+vorgabe('baustellenVorlaufTage') || 14))} Tagen ist.</span></div>`
         : pc ? '<div id="bslTab"></div>'
         : `<div class="plist bsl-l">${daten.map(({ x, w, heute, morgen, f, d }) => `<button class="pcard bsl-k${d.length ? ' gelb' : ''}" data-bsl="${esc(w.id)}">
@@ -77,6 +77,7 @@ window.Baustellen = (() => {
               ${f ? `<span class="bf-mini">${Fortschritt.balken(f)}</span>` : ''}
               ${d.length ? `<span class="bsl-dr">${chips(d)}</span>` : ''}</span>${icon('chevron', 'pc-chev')}</button>`).join('')}</div>`}`;
     $('#bslKarte').onclick = () => window.Karte?.baustellen();
+    if ($('#bslAuf')) $('#bslAuf').onclick = () => Rundgang.waehlen(l); // v157
     $$('[data-bsl]').forEach((b) => (b.onclick = () => oeffnen(b.dataset.bsl)));
     if ($('#bslTab')) window.Tabelle.liste($('#bslTab'), { id: 'baustellen', oeffnen,
       spalten: [{ k: 'titel', t: 'Baustelle' }, { k: 'ort', t: 'Ort' }, { k: 'st', t: 'Stand', b: 150 }, { k: 'heute', t: 'Heute da' }, { k: 'morgen', t: 'Morgen da' }, { k: 'fort', t: 'Fortschritt', b: 140 }, { k: 'dr', t: 'Dringend', b: 220 }],
@@ -109,7 +110,8 @@ window.Baustellen = (() => {
         ${zeile('Klingel', o.klingel)}${zeile('Schlüssel', o.schluessel)}${zeile('Parken', o.parken)}${zeile('Etage', [o.etage, o.aufzug ? 'Aufzug: ' + o.aufzug : ''].filter(Boolean).join(', '))}${zeile('Hinweise', w.hinweise)}
         <div class="bst-z"><span>Subunternehmer</span><b>${esc(subs.map((s) => `${s.name} ${s.tag === h ? 'heute' : tag(s.tag)}`).join(', ') || 'diese Woche keiner eingetragen')}</b></div>
         <div class="bst-z${matOk ? '' : ' warn'}"><span>Material</span><b>${esc(mat)}</b></div>
-        <button type="button" class="btn block" data-bstauf="${esc(w.id)}">${icon('home')} Zum Projekt</button></div>`;
+        ${window.Rundgang ? `<button type="button" class="btn block" data-bstrg="${esc(w.id)}">${icon('mic')} Baustelle aufnehmen</button>` : ''}
+        <button type="button" class="btn ${window.Rundgang ? 'secondary ' : ''}block" data-bstauf="${esc(w.id)}" style="margin-top:8px">${icon('home')} Zum Projekt</button></div>`;
     }).join('');
   }
   /** Kleine Karte „Heute auf den Baustellen“ (B12): wer ist wo. Tippen öffnet die Seite Baustellen. → HTML */
@@ -125,6 +127,7 @@ window.Baustellen = (() => {
   function heuteBinden(el) {
     $$('[data-hbs]', el).forEach((b) => (b.onclick = () => switchTab('baustellen')));
     $$('[data-bstauf]', el).forEach((b) => (b.onclick = () => oeffnen(b.dataset.bstauf)));
+    $$('[data-bstrg]', el).forEach((b) => (b.onclick = () => Rundgang.view(b.dataset.bstrg, { art: 'baustelle', zurueck: () => switchTab('heute') })));
   }
 
   return { view, laden, daAm, dringend, baustartKarten, heuteKarte, heuteBinden };

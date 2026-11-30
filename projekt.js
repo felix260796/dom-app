@@ -303,6 +303,7 @@ window.Projekt = (() => {
       if (window.Tagebuch && $('#wTb')) Tagebuch.abschnitt($('#wTb'), w, list, zurueckBs).catch((e) => console.warn('Bautagebuch', e)); // v156
       if ($('#wBsFoto')) $('#wBsFoto').onclick = async () => { const ids = await Maengel.fotosHolen(w, list, { ordner: 'ordnerFotos' }); if (ids.length) { const y = window.scrollY; await view(); window.scrollTo(0, y); } };
     }
+    if (window.Rundgang && $('#wRundgang')) Rundgang.binden($('#wRundgang'), w); // v157: Knopf „Baustelle“, Baubegehung
     if (k && $('#wTermine')) window.Kalender?.abschnitt($('#wTermine'), { kundeId: k.id, objektId: w.objektId, projektId: w.id, zurueck: () => view() });
     const setzen = async (v, opt = {}) => {
       // Absage: Grund festhalten (für später: „da war ich schon, abgesagt wegen …“). opt.grund = Vorschlag oben (v142, keine Rückmeldung)
@@ -672,6 +673,7 @@ window.Projekt = (() => {
       <button class="link-danger" id="wDel">${icon('trash')} Projekt löschen</button></details>`;
     // v155 (Runde 19 B2): oben immer die Leiste Fotos, Fortschritt, Mängel, Änderungswünsche, Tagebuch (maengel.js), darunter die Abschnitte
     const baustelle = `
+      ${window.Rundgang ? Rundgang.karte(w) : ''}
       ${window.Maengel ? Maengel.leiste(w, nFotos) : ''}
       <div id="wAnsprechen"></div>
       <div id="wFort"></div>

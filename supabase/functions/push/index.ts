@@ -105,7 +105,7 @@ function morgen(d: Daten, p: Prefs, heute: string) {
     let l = 0, m = 0, s = 0;
     for (const w of d.wohnungen) {
       l += (w.bestellungen || []).filter((b: any) => b.status !== "geliefert" && b.liefertermin && b.liefertermin <= vor).length;
-      m += (w.abnahme?.maengel || []).filter((x: any) => !x.erledigt && x.frist && x.frist <= vor).length;
+      m += (Array.isArray(w.maengel) ? w.maengel : w.abnahme?.maengel || []).filter((x: any) => !x.erledigt && x.frist && x.frist <= vor).length;
       if (norm(w.status) === "geplant" && w.baustart && w.baustart <= plusTage(heute, 7)) s++;
     }
     if (l) zeilen.push(`${l} ${l === 1 ? "Lieferung" : "Lieferungen"}`);

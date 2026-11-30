@@ -410,3 +410,4 @@ html.buero .bp-spur { --min: 18px; }
 
 /* v154: Baustellen am PC */
 html.buero .ltab tr.gelb td:first-child { box-shadow: inset 3px 0 0 #d9a12b; }
+html.buero .rg-seite { max-width: 920px; }
