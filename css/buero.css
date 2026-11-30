@@ -407,3 +407,6 @@ html.buero .bp-f { display: grid; grid-template-columns: minmax(160px, 1.3fr) mi
 html.buero .bp-f .bp-sub { grid-column: 1 / -1; }
 html.buero .bp-r { grid-template-columns: 180px 1fr; }
 html.buero .bp-spur { --min: 18px; }
+
+/* v154: Baustellen am PC */
+html.buero .ltab tr.gelb td:first-child { box-shadow: inset 3px 0 0 #d9a12b; }

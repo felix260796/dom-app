@@ -119,5 +119,7 @@ window.Karte = (() => {
     zeigen($('#pmap'), shown, shown.length ? $('#pmapInfo') : null, (id) => { switchTab('projekt', { wohnung: null }); Projekt.oeffnen(id); });
   }
 
-  return { zeigen, anschrift, view };
+  /** v154: Karte nur mit Baustellen (eingeplant und laufend), aus der Seite „Baustellen“. */
+  function baustellen() { an = new Set(['eingeplant', 'laufend']); try { localStorage.setItem(LSF, JSON.stringify([...an])); } catch {} switchTab('karte'); }
+  return { zeigen, anschrift, view, baustellen };
 })();

@@ -2126,11 +2126,12 @@ window.Projekt = (() => {
   const heuteIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   /** Automatik beim Start: eingeplante Projekte mit erreichtem Baustart auf „Baustelle läuft“ setzen. */
   async function automatik() {
+    if (vorgabe('baustartAutoLaeuft') === 'nein') return;
     const h = heuteIso();
     for (const x of await projectIndex()) {
       if (norm(x.status) !== 'geplant' || !x.baustart || x.baustart > h) continue;
       const w = await kvGet(key(x.id));
-      if (w && norm(w.status) === 'geplant') { w.status = ''; await save(w); }
+      if (w && norm(w.status) === 'geplant') { w.status = ''; (w.verlauf ??= []).push({ st: '', t: Date.now(), auto: true }); await save(w); } // v154: am Baustart-Tag von selbst „Läuft“ (nur Status, keine Nachricht)
     }
   }
 

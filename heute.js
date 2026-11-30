@@ -15,6 +15,7 @@ window.Heute = (() => {
   const wochenEnde = () => { const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7)); return iso(d); };
   async function view() {
     const h = plus(0), morgen = plus(1), vor = plus(+vorgabe('heuteVorlauf') || 3);
+    try { await Projekt.automatik(); } catch (e) { console.warn('Baustart', e); } // v154: am Baustart-Tag „Läuft“, auch wenn die App über Nacht offen war
     await window.Todos?.laden();
     const T = window.Todos?.zeitraeume() || { heute: [], morgen: [], woche: [] };
     header('Heute', new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }));
@@ -43,11 +44,19 @@ window.Heute = (() => {
       Todos.binden(main(), () => { if (state.tab === 'heute') view(); });
       return;
     }
+    // v154 (A9): Baustart heute: Karte mit Vor Ort, Schlüssel/Parken, Subs der Woche, Material
+    const bsTermine = window.Kalender?.eintraege(h, wochenEnde() < morgen ? morgen : wochenEnde(), { filter: false }) || [];
+    const bst = window.Baustellen?.baustartKarten(ws, bsTermine) || '';
+    if (bst) bloecke.push(bst);
     // To-dos: Überfälliges und Heutiges, nach Priorität (todos.js)
     todoBlock('To-dos', T.heute);
     // Termine
     const termine = nurTermine(h, h);
     block('Termine heute', termine.map(terminZeile));
+    // v154 (B12): Heute auf den Baustellen (wer ist wo), Tippen öffnet die Seite Baustellen
+    const hbs = (await window.Baustellen?.heuteKarte(bsTermine)) || '';
+    if (state.tab !== 'heute') return;
+    if (hbs) bloecke.push(hbs);
     // Route für heute: noch anstehende Termine mit Ort in zeitlicher Reihenfolge (Vorgabe 'routeKarte')
     const jetzt = new Date().toTimeString().slice(0, 5);
     const stopps = termine.filter((t) => t.typ === 'termin' && t.datum === h && String(t.ort || '').trim() && (t.ganztag || !t.von || (t.bis || t.von) >= jetzt));
@@ -98,6 +107,7 @@ window.Heute = (() => {
     $$('[data-hab]').forEach((b) => (b.onclick = () => { ab = b.dataset.hab; view(); }));
     Todos.binden(main(), () => { if (state.tab === 'heute') view(); });
     pf.binden(main(), () => { if (state.tab === 'heute') view(); });
+    window.Baustellen?.heuteBinden(main());
     $$('[data-nfg]').forEach((b) => (b.onclick = () => Projekt.nachgefasst(b.dataset.nfg, () => { if (state.tab === 'heute') view(); })));
     if ($('#hRoute')) $('#hRoute').onclick = () => route(stopps.map((t) => String(t.ort).split(/\s*\n\s*/).join(', ').trim()));
   }
