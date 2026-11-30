@@ -84,10 +84,11 @@ window.Projekt = (() => {
     const list = await raeume(w);
     if (nachfassMerken(w, list)) await kvSet(key(w.id), w); // Größe fürs Nachfassen (v141)
     const vf = norm(w.status) === 'angebot' ? verfasserVon(w, list) : '';
-    let subOffen = 0;
+    let subOffen = 0, vgOffen = 0;
+    if (['geplant', ''].includes(norm(w.status))) { try { await window.Angebot?._intern.preisliste(); vgOffen = vergabeGewerke(w, list).filter((e) => vgStand(e.v) !== 'vergeben').length; } catch (e) { console.warn('Vergabe', e); } } // v152
     if (norm(w.status) === 'geplant') { try { await AngebotDaten.liste(w); subOffen = subOffenIds(w).length; } catch (e) { console.warn('Sub offen', e); } } // v148
     const idx = (await projectIndex()).filter((x) => x.id !== w.id);
-    idx.unshift({ id: w.id, kind: 'wohnung', nr: w.nr || '', titel: w.titel || '', status: w.status || '', baustart: w.baustart || '', versendetAm: w.versendetAm || '', nachfTage: norm(w.status) === 'angebot' ? nachfassTage(w) : '', verfasser: vf, verfasserId: teamIdVon(vf), ...nachfassIndex(w), absage: w.absage?.grund || '', subOffen, ua: uaOffen(w) ? 1 : 0, einsatz: bpIndex(w), kundeId: w.kundeId || '', objektId: w.objektId || '', customer: w.customer, address: w.address, room: list.length ? summary(list) : 'noch kein Raum', rooms: list.length, fort: window.Fortschritt?.kurz(w) || null, created: w.created, updated: w.updated, thumb: list.find((r) => r?.thumb)?.thumb || '' });
+    idx.unshift({ id: w.id, kind: 'wohnung', nr: w.nr || '', titel: w.titel || '', status: w.status || '', baustart: w.baustart || '', versendetAm: w.versendetAm || '', nachfTage: norm(w.status) === 'angebot' ? nachfassTage(w) : '', verfasser: vf, verfasserId: teamIdVon(vf), ...nachfassIndex(w), absage: w.absage?.grund || '', subOffen, vgOffen, ua: uaOffen(w) ? 1 : 0, einsatz: bpIndex(w), kundeId: w.kundeId || '', objektId: w.objektId || '', customer: w.customer, address: w.address, room: list.length ? summary(list) : 'noch kein Raum', rooms: list.length, fort: window.Fortschritt?.kurz(w) || null, created: w.created, updated: w.updated, thumb: list.find((r) => r?.thumb)?.thumb || '' });
     await kvSet('projectIndex', idx);
     if (norm(w.status) !== 'angebot' && w.nachfass?.log?.length) nachfassTodosZu(w.id); // zugesagt oder abgesagt: Nachfassen ist erledigt
   }
@@ -316,6 +317,7 @@ window.Projekt = (() => {
     $$('[data-nfg]').forEach((b) => (b.onclick = () => nachgefasst(w.id, async () => { const y = window.scrollY; await view(); window.scrollTo(0, y); })));
     $$('[data-nfmsg]').forEach((b) => (b.onclick = () => nachfassNachricht(w.id)));
     if ($('#wSubAbs')) subAbsageKarte($('#wSubAbs'), w).catch((e) => console.warn('Absage an Subs', e));
+    if ($('#wVergabe')) vergabeKarte($('#wVergabe'), w, list).catch((e) => console.warn('Vergabe', e));
     if ($('#wSubAuf')) subAuftragKarte($('#wSubAuf'), w).catch((e) => console.warn('Auftrag an Subs', e));
     if ($('#wBsInfo')) bsInfoKarte($('#wBsInfo'), w).catch((e) => console.warn('Baustart mitteilen', e));
     if ($('#wVzHin')) vzHinweis($('#wVzHin'), w).catch((e) => console.warn('Vorauszahlung', e));
@@ -563,9 +565,13 @@ window.Projekt = (() => {
     return s === 0 ? 'uebersicht' : s <= 2 ? 'baustelle' : 'geld';
   }
   /** Was ist als Nächstes dran? { text, sub, knopf, ziel } – ziel wird in view() ausgeführt. */
-  function jetztDran(w) {
+  function jetztDran(w, list) {
     const st = norm(w.status), f = window.Fortschritt?.kurz(w);
     if (st === 'geplant' && uaOffen(w)) return { text: 'Unterschrift des Kunden fehlt noch', sub: `${w.zusageMuendlich.notiz || 'Mündlich zugesagt'}${w.zusageMuendlich.geschickt ? ` · Auftragserteilung geschickt am ${datumText(new Date(w.zusageMuendlich.geschickt.t).toISOString().slice(0, 10))}` : ''}`, knopf: 'Zur Unterschrift', ziel: 'unterschrift', gelb: true };
+    if (['geplant', ''].includes(st) && list) { // v152: Vergabe je Gewerk
+      let o = []; try { o = vergabeGewerke(w, list).filter((e) => vgStand(e.v) !== 'vergeben'); } catch {}
+      if (o.length) { const N = +vorgabe('subBestaetigungVorBaustart') || 5; return { text: o.length === 1 ? `Gewerk ${o[0].name} noch nicht vergeben` : `${o.length} Gewerke noch nicht vergeben`, sub: o.map((e) => e.name).join(', '), knopf: 'Zur Vergabe', ziel: 'vergabe', gelb: !!w.baustart && -seitTagen(w.baustart) <= N }; }
+    }
     if (st === 'geplant' && !w.baustart) return { text: 'Baustart festlegen', sub: 'Dann steht er im Kalender und das Projekt ist eingeplant.', knopf: 'Baustart eintragen', ziel: 'baustart' };
     if (st === 'geplant') {
       const sg = subGelb(w); // v148: Sub-Bestätigung fehlt kurz vor Baustart → gelb
@@ -584,7 +590,7 @@ window.Projekt = (() => {
     return { text: 'Alles erledigt', sub: 'Das Projekt ist bezahlt.', knopf: '', ziel: '' };
   }
   function auftragSeite({ w, list, k, nFotos, stand }) {
-    const tab = pjReiterVon(w), jd = jetztDran(w);
+    const tab = pjReiterVon(w), jd = jetztDran(w, list);
     const ab = w.auftragsbestaetigung;
     const vorOrt = window.Gespraech?.karte(w, list) || '';
     // Ansprechpartner im Projekt (Version 100): eine Person, Standard aus Vorgabe ansprechProjekt, je Projekt wählbar (w.ansprechpartner)
@@ -620,6 +626,7 @@ window.Projekt = (() => {
       <div id="wBsInfo"></div>
       <div id="wSubAbs"></div>
       ${norm(w.status) === 'geplant' ? '<div class="card pj-todo" id="wTodo"></div>' : ''}
+      <div id="wVergabe"></div>
       <div id="wSubAuf"></div>
       <div id="wBauplan"></div>
       <div id="wTermine"></div>
@@ -660,7 +667,7 @@ window.Projekt = (() => {
   }
   /** Zu einer Stelle im Projekt springen, auch in einen anderen Reiter. */
   async function jetztGehen(w, ziel) {
-    const reiter = { baustart: 'uebersicht', ab: 'uebersicht', subs: 'uebersicht', unterschrift: 'uebersicht', fortschritt: 'baustelle', bestellung: 'baustelle', abnahme: 'baustelle', geld: 'geld' }[ziel];
+    const reiter = { baustart: 'uebersicht', ab: 'uebersicht', subs: 'uebersicht', unterschrift: 'uebersicht', vergabe: 'uebersicht', fortschritt: 'baustelle', bestellung: 'baustelle', abnahme: 'baustelle', geld: 'geld' }[ziel];
     if (ziel === 'schluss') return window.Rechnung?.neu(w, () => { view(); window.scrollTo(0, 0); });
     if (reiter && pjReiterVon(w) !== reiter) { reiterSetzen(w, reiter); await view(); window.scrollTo(0, 0); }
     const springe = (sel) => { const z = $(sel); if (z) window.scrollTo({ top: z.getBoundingClientRect().top + window.scrollY - 110, behavior: 'smooth' }); };
@@ -668,6 +675,7 @@ window.Projekt = (() => {
     else if (ziel === 'ab') $('#dAb')?.click();
     else if (ziel === 'subs') setTimeout(() => springe('#wSubAuf'), 350);
     else if (ziel === 'unterschrift') setTimeout(() => springe('.ua-karte'), 150);
+    else if (ziel === 'vergabe') setTimeout(() => springe('#wVergabe'), 350);
     else if (ziel === 'fortschritt') springe('#wFort');
     else if (ziel === 'bestellung') setTimeout(() => springe('#wBau'), 150);
     else if (ziel === 'abnahme') setTimeout(() => springe('#wAbn'), 300);
@@ -2396,7 +2404,7 @@ window.Projekt = (() => {
   /** Für To-dos: eine Team-ID, '' = beide (ein To-do, das beide sehen; wer es erledigt, hakt es für beide ab). */
   function projektWer(w) { const ids = ansprechIds(w); return ids.length === 1 ? ids[0] : ''; }
   /** Einplanungs-To-dos (gehen an den Projekt-Ansprechpartner). Spätere Versionen tragen ihre Arten hier ein. */
-  const EINPLAN_ARTEN = ['subBeauftragen', 'subBestaetigung'];
+  const EINPLAN_ARTEN = ['vergabe', 'subBeauftragen', 'subBestaetigung'];
   /** Ansprechpartner geändert: offene Einplanungs-To-dos des Vorgangs bekommen den neuen Empfänger. */
   async function einplanTodosWer(w) {
     if (!window.Todos?.aendern) return;
@@ -2418,10 +2426,11 @@ window.Projekt = (() => {
     const a = gewaehlt(w), k = Kunden.byId(w.kundeId), kname = Kunden.name(k) || w.customer || 'Kunde';
     const bezug = { kundeId: w.kundeId || '', vorgangId: w.id }, heute = isoHeute();
     const pw = projektWer(w);
-    for (const pid of subIdsVon(a)) {
-      const p = window.Partner?.byId(pid); if (!p) continue;
-      await Todos.anlegen({ text: `Subunternehmer ${Partner.titel(p) || 'Partner'} beauftragen: ${w.titel || 'Projekt'}`, faellig: heute, prio: 'hoch', wer: pw,
-        bezug: { ...bezug, partnerId: pid }, art: 'subBeauftragen', schluessel: `subBeauftragen:${w.id}:${pid}` });
+    // v152 (A4): statt „Subunternehmer … beauftragen“ je Gewerk „Gewerk … vergeben“ (Runde 19 ersetzt Runde 17 B2)
+    for (const e of vergabeGewerke(w, list || (await raeume(w)))) {
+      if (vgStand(e.v) === 'vergeben') continue;
+      await Todos.anlegen({ text: `Gewerk ${e.name} vergeben: ${w.titel || 'Projekt'}`, faellig: heute, prio: 'hoch', wer: pw,
+        bezug, art: 'vergabe', schluessel: `vergabe:${w.id}:${e.g}` });
     }
     // v151 (A3): bindend = Auftragsbestätigung gleich (bei mündlicher Zusage erst, wenn die Unterschrift da ist); freibleibend = erst nach der Vergabe (abTodoNachVergabe)
     if (uaOffen(w)) await unterschriftTodo(w, list);
@@ -2564,8 +2573,11 @@ window.Projekt = (() => {
   async function subAuftragListe(w) {
     if (!window.AngebotDaten) return [];
     await AngebotDaten.liste(w);
-    const a = gewaehlt(w);
-    return [...subIdsVon(a)].filter((id) => window.Partner?.byId(id)).map((pid) => {
+    // v152: erst nach der Vergabe (w.vergabe), dazu schon angelegte Aufträge (ältere Projekte)
+    const ids = new Set();
+    for (const v of Object.values(w.vergabe || {})) if (vgStand(v) === 'vergeben' && v.partnerId) ids.add(v.partnerId);
+    for (const e of w.subAuftraege || []) if (e?.partnerId) ids.add(e.partnerId);
+    return [...ids].filter((id) => window.Partner?.byId(id)).map((pid) => {
       const e = (w.subAuftraege || []).find((x) => x.partnerId === pid) || null;
       return { partnerId: pid, e, stand: e?.stand || 'angefragt' };
     });
@@ -2590,23 +2602,27 @@ window.Projekt = (() => {
   async function subLeistungen(w, pid) {
     const A = window.Angebot._intern; await A.preisliste();
     await AngebotDaten.liste(w);
-    const out = { bereiche: [], summe: 0, ohnePreis: 0 };
+    const out = { bereiche: [], summe: 0, ohnePreis: 0, vereinbart: 0 };
+    // v152: Ist das Gewerk vergeben, gehört die Zeile dem Sub der Vergabe (vereinbarter Preis je Gewerk), sonst wie bisher x.sub
+    const VG = w.vergabe || {}, vgAn = (g) => (vgStand(VG[g]) === 'vergeben' ? VG[g] : null);
+    for (const [g, v] of Object.entries(VG)) if (vgStand(v) === 'vergeben' && v.partnerId === pid && +v.ek > 0) out.vereinbart += +v.ek;
     for (const { r, A: T } of await AngebotDaten.teile(w, gewaehlt(w))) {
-      if (!T.positionen.some((x) => x?.sub?.partnerId === pid)) continue;
       const S = A.summen(T.positionen, T.kalk);
       const zeilen = [];
       for (const z of S.zeilen) {
-        if (z.sub?.partnerId !== pid || ['bedarf', 'alternativ'].includes(z.art)) continue;
+        if (['bedarf', 'alternativ'].includes(z.art)) continue;
+        const vg = vgAn(A.untertitelVon(z));
+        if (vg ? vg.partnerId !== pid : z.sub?.partnerId !== pid) continue;
         const K = z.kalk || {};
-        const ep = K.quelle === 'subpreisliste' ? +K.lohn || 0 : ['subangebot', 'frei'].includes(K.quelle) && !K.ohne ? +K.ekEp || 0 : 0;
+        const ep = vg && out.vereinbart > 0 ? 0 : K.quelle === 'subpreisliste' ? +K.lohn || 0 : ['subangebot', 'frei'].includes(K.quelle) && !K.ohne ? +K.ekEp || 0 : vg ? vgSubEp(z, pid) : 0;
         const gp = Math.round(z.menge * ep * 100) / 100;
-        if (!(ep > 0)) out.ohnePreis++;
-        out.summe += gp;
-        zeilen.push({ text: String(z.it?.text || 'Leistung'), lang: String(z.lang || '').trim(), menge: z.menge, einheit: String(z.it?.einheit || ''), ep, gp });
+        if (!(ep > 0) && !(vg && out.vereinbart > 0)) out.ohnePreis++;
+        if (!(vg && out.vereinbart > 0)) out.summe += gp;
+        zeilen.push({ text: String(z.it?.text || 'Leistung'), lang: String(z.lang || '').trim(), menge: z.menge, einheit: String(z.it?.einheit || ''), ep, gp, vg: !!(vg && out.vereinbart > 0) });
       }
       if (zeilen.length) out.bereiche.push({ name: r.room || roomType(r.roomType)?.name || 'Leistungen', zeilen });
     }
-    out.summe = Math.round(out.summe * 100) / 100;
+    out.summe = Math.round((out.summe + out.vereinbart) * 100) / 100;
     return out;
   }
   const subWerte = (w, p) => {
@@ -2676,14 +2692,14 @@ window.Projekt = (() => {
             y = await platz(y, 4.3 * ls.length + 3.6 * lang.length + 2);
             t(mehrere ? `${bi}.${pi}` : String(pi), C.pos, y); t(ls, C.txt, y);
             t(String(z.menge).replace('.', ','), C.menge, y, { align: 'right' }); t(z.einheit, C.einh, y);
-            t(z.ep > 0 ? eur(z.ep) : 'nach Absprache', C.ep, y, { align: 'right' }); t(z.ep > 0 ? eur(z.gp) : '', C.gp, y, { align: 'right' });
+            t(z.ep > 0 ? eur(z.ep) : z.vg ? '' : 'nach Absprache', C.ep, y, { align: 'right' }); t(z.ep > 0 ? eur(z.gp) : '', C.gp, y, { align: 'right' });
             y += 4.3 * ls.length;
             if (lang.length) { doc.setFontSize(8); doc.setTextColor(100); t(lang, C.txt, y - 0.6); doc.setTextColor(30); y += 3.6 * lang.length; }
             doc.setDrawColor(230); doc.line(M, y - 1.8, R, y - 1.8); y += 1.6;
           }
         }
         y = await platz(y, 12);
-        doc.setFont('helvetica', 'bold'); doc.setFontSize(10); t('Summe netto', C.txt, y + 2); t(eur(L.summe), C.gp, y + 2, { align: 'right' }); doc.setFont('helvetica', 'normal'); y += 8;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(10); t(L.vereinbart > 0 ? 'Vereinbarter Preis netto' : 'Summe netto', C.txt, y + 2); t(eur(L.summe), C.gp, y + 2, { align: 'right' }); doc.setFont('helvetica', 'normal'); y += 8;
         doc.setFontSize(9); doc.setTextColor(90);
         if (L.ohnePreis) { t('Positionen ohne Preis: nach Absprache bzw. Ihrem Angebot.', C.txt, y); y += 5; }
         if (zahl) { y = await platz(y, 6); t('Zahlungsbedingungen: ' + zahl, C.txt, y); y += 5; }
@@ -2746,7 +2762,7 @@ window.Projekt = (() => {
     await save(w);
     await saZeitleiste(p, `Auftrag ${neu ? '' : 'nochmal '}geschickt per ${Besuch.WEG_NAME[weg] || weg}: Projekt „${werte.projekt}“`, weg === 'mail' ? 'mail' : 'notiz');
     await todoZu(`subBeauftragen:${w.id}:${pid}`);
-    if (neu && window.Todos) await Todos.anlegen({ text: `Bestätigung von ${werte.sub} eintragen: ${werte.projekt}`, faellig: plusTage(vorgabe('subBestaetigungTage')), prio: 'mittel', wer: projektWer(w),
+    if (neu && window.Todos) await Todos.anlegen({ text: `${werte.sub} nachhaken: Auftrag bestätigen lassen (${werte.projekt})`, faellig: plusTage(vorgabe('subBestaetigungTage')), prio: 'mittel', wer: projektWer(w),
       bezug: { kundeId: w.kundeId || '', vorgangId: w.id, partnerId: pid }, art: 'subBestaetigung', schluessel: `subBestaetigung:${w.id}:${pid}` });
     toast(neu ? `${werte.sub}: beauftragt` : 'Vermerkt');
     await neuZeichnen(w);
@@ -2795,13 +2811,192 @@ window.Projekt = (() => {
       if (d) await dateiZeigen(await kvGet(d.key), d);
     }));
   }
+  // ---------- v152: Vergabe je Gewerk (Runde 19, A4/A5; ersetzt Runde 17 B2 „Sub direkt nach der Zusage beauftragen“) ----------
+  // w.vergabe = { [gewerk]: { stand: 'angefragt'|'vergeben', partnerId, selbst, ek, mat, vk, t, wer, anfragen: [{ partnerId, t }], angebote: [{ partnerId, ek, t }] } }
+  // Gewerk = Untertitel der Position (x.gewerk > z.kalk.g, sonst „Weitere Leistungen“, UT_SONST). Erst nach dem Vergeben gibt es den Auftrag an den Sub (v147).
+  const VG_STAND = [['offen', 'offen'], ['angefragt', 'angefragt'], ['vergeben', 'vergeben']];
+  const vgStand = (v) => (v?.stand === 'vergeben' ? 'vergeben' : v?.stand === 'angefragt' || v?.anfragen?.length ? 'angefragt' : 'offen');
+  const r2v = (x) => Math.round((+x || 0) * 100) / 100;
+  /** Gewerke des gewählten Angebots (Räume mit ihrem Angebotsteil): [{ g, name, vk, zeilen, v, vorschlag }]. Bedarf und Alternative zählen nicht. */
+  function vergabeGewerke(w, list) {
+    const A = window.Angebot?._intern; if (!A?.summen) return [];
+    const m = new Map();
+    for (const r of (list || []).filter((x) => x?.angebot?.positionen?.length)) {
+      for (const z of A.summen(r.angebot.positionen, r.angebot.kalk).zeilen) {
+        if (['bedarf', 'alternativ'].includes(z.art)) continue;
+        const g = A.untertitelVon(z);
+        if (!m.has(g)) m.set(g, { g, name: A.untertitelName(g), vk: 0, zeilen: [], raeume: [] });
+        const e = m.get(g); e.vk += +z.gp || 0; e.zeilen.push(z); if (!e.raeume.includes(r.id)) e.raeume.push(r.id);
+      }
+    }
+    return [...m.values()].map((e) => ({ ...e, vk: r2v(e.vk), v: w?.vergabe?.[e.g] || null, vorschlag: vgVorschlag(e) }));
+  }
+  /** Vorschlag: Subs aus dem Angebot (x.sub), danach Partner, deren Gewerk passt. Gesperrte nicht. */
+  function vgVorschlag(e) {
+    const out = [], P = window.Partner; if (!P) return out;
+    const ok = (p) => p && !window.Sperre?.ist?.(p);
+    for (const z of e.zeilen) { const id = z.sub?.partnerId; if (id && !out.some((x) => x.id === id) && ok(P.byId(id))) out.push({ id, warum: 'aus dem Angebot' }); }
+    const gl = String(e.g || '').toLowerCase();
+    for (const p of P.liste?.() || []) if (ok(p) && !out.some((x) => x.id === p.id) && (p.gewerke || []).some((y) => String(y.name || '').toLowerCase() === gl)) out.push({ id: p.id, warum: 'passt zum Gewerk' });
+    return out;
+  }
+  /** Preis des Subs je Einheit: seine Zeile im Angebot, sonst seine Preisliste (kleinster Preis über alle Stufen). */
+  function vgSubEp(z, pid) {
+    const K = z.kalk || {}, mu = vgMatUns(z);
+    if (z.sub?.partnerId === pid) return K.quelle === 'subpreisliste' ? +K.lohn || 0 : K.quelle === 'angefragt' ? 0 : Math.max(0, (+K.ekEp || 0) - mu);
+    const p = window.Partner?.byId(pid), l = p && window.SubProfil ? SubProfil.preiseFuer(p, z.nr) : [];
+    return l.length ? Math.min(...l) : 0;
+  }
+  const vgMatUns = (z) => { const K = z.kalk || {}; return ['vorlage', 'subpreisliste'].includes(K.quelle) && !K.matSub ? +K.mat || 0 : 0; };
+  /** Einkauf beim Sub für ein Gewerk: { ek, mat (unser Material), fehlt (Positionen ohne Preis) }; '' = selbst (Einkauf der Kalkulation). */
+  function vgPreis(e, pid) {
+    let ek = 0, mat = 0, fehlt = 0;
+    for (const z of e.zeilen) {
+      const menge = +z.menge || 0;
+      if (!pid) { ek += menge * (+z.kalk?.ekEp || 0); continue; }
+      const ep = vgSubEp(z, pid), mu = vgMatUns(z);
+      if (!(ep > 0)) fehlt++;
+      ek += menge * ep; mat += menge * mu;
+    }
+    return { ek: r2v(ek), mat: r2v(mat), fehlt };
+  }
+  const vgName = (v) => (v?.selbst ? 'selbst' : Partner.titel(Partner.byId(v?.partnerId)) || 'Sub');
+  const vgMargeText = (e, v) => { const ro = r2v(e.vk - (+v.ek || 0) - (+v.mat || 0)); return `Verkauft ${eur2(e.vk)}, ${v.selbst ? 'Einkauf selbst' : vgName(v)} ${eur2(v.ek)}${+v.mat > 0 ? `, unser Material ${eur2(v.mat)}` : ''}, Rohertrag ${eur2(ro)}`; };
+  /** Partner mit Aufgaben im Projekt: vergebene Subs (sonst die Subs aus dem Angebot) und schon angelegte Aufträge. */
+  function subBeteiligt(w) {
+    const ids = new Set(), vg = Object.values(w?.vergabe || {});
+    if (vg.some((v) => vgStand(v) === 'vergeben')) { for (const v of vg) if (vgStand(v) === 'vergeben' && v.partnerId) ids.add(v.partnerId); }
+    else { try { for (const id of subIdsVon(gewaehlt(w))) ids.add(id); } catch {} }
+    for (const e of w?.subAuftraege || []) if (e?.partnerId) ids.add(e.partnerId);
+    return ids;
+  }
+  const zahlLesen = (s) => { let t = String(s || '').replace(/[€\s]/g, ''); if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); const n = +t; return isFinite(n) ? n : NaN; };
+  /** Fenster: Einkaufspreis eintragen, Rohertrag sofort sichtbar. → Zahl oder null */
+  function vgPreisFrage(titel, e, vor, mat, knopf, hinweis = '') {
+    return new Promise((res) => {
+      const bg = document.createElement('div'); bg.className = 'sheet-bg';
+      bg.innerHTML = `<div class="sheet vg-sheet" role="dialog" aria-label="${esc(titel)}"><div class="sheet-h"><b>${esc(titel)}</b><button class="icon-btn" data-zu aria-label="Schließen">${icon('x')}</button></div>
+        <div class="kform" style="padding:0 16px 16px">
+          <label for="vgEk">Einkaufspreis netto für das Gewerk ${esc(e.name)}</label><input type="text" inputmode="decimal" id="vgEk" value="${vor > 0 ? esc(String(vor).replace('.', ',')) : ''}" placeholder="z. B. 4500" autocomplete="off">
+          ${hinweis ? `<p class="hint">${esc(hinweis)}</p>` : ''}
+          <p class="vg-marge" id="vgMarge"></p>
+          <button class="btn block" id="vgOk" style="margin-top:10px">${icon('check')} ${esc(knopf)}</button></div></div>`;
+      document.body.appendChild(bg); requestAnimationFrame(() => bg.classList.add('on'));
+      const zeig = () => { const n = zahlLesen($('#vgEk', bg).value); $('#vgMarge', bg).textContent = isFinite(n) && $('#vgEk', bg).value.trim() ? `Verkauft ${eur2(e.vk)} · Einkauf ${eur2(n)}${mat > 0 ? ` · unser Material ${eur2(mat)}` : ''} · Rohertrag ${eur2(e.vk - n - mat)}` : `Verkauft ${eur2(e.vk)}`; };
+      const zu = (v) => { bg.remove(); res(v); };
+      bg.onclick = (ev) => { if (ev.target === bg || ev.target.closest('[data-zu]')) zu(null); };
+      $('#vgEk', bg).oninput = zeig; zeig();
+      $('#vgOk', bg).onclick = () => { const n = zahlLesen($('#vgEk', bg).value); if (!isFinite(n) || n < 0 || !$('#vgEk', bg).value.trim()) return toast('Bitte den Einkaufspreis eintragen.'); zu(r2v(n)); };
+      setTimeout(() => $('#vgEk', bg)?.focus(), 80);
+    });
+  }
+  const vgEintrag = (w, g) => { w.vergabe = w.vergabe && typeof w.vergabe === 'object' ? w.vergabe : {}; return (w.vergabe[g] ??= {}); };
+  /** Sub wählen: Vorschläge, angefragte (mit Preis), „Anderer …“, optional „Machen wir selbst“. → pid | '__selbst' | null */
+  async function vgSubWaehlen(e, titel, selbst) {
+    const v = e.v || {}, ang = v.angebote || [];
+    const ids = [...ang.map((a) => a.partnerId), ...(v.anfragen || []).map((a) => a.partnerId), ...e.vorschlag.map((x) => x.id)].filter((id, i, l) => l.indexOf(id) === i && Partner.byId(id));
+    const items = ids.map((id) => {
+      const a = ang.find((x) => x.partnerId === id), vs = e.vorschlag.find((x) => x.id === id), pz = vgPreis(e, id);
+      const preis = a ? `Angebot ${eur2(a.ek)}` : pz.ek > 0 ? `Preis ${eur2(pz.ek)}${pz.fehlt ? ` (${pz.fehlt} ohne Preis)` : ''}` : 'noch kein Preis';
+      return { label: Partner.titel(Partner.byId(id)) || 'Partner', sub: [vs?.warum, (v.anfragen || []).some((x) => x.partnerId === id) ? 'angefragt' : '', preis].filter(Boolean).join(' · '), icon: icon('user'), value: id };
+    });
+    const w2 = await sheet(titel, [...items, { label: 'Anderer Subunternehmer …', sub: 'aus der Liste wählen', icon: icon('users'), value: '__anderer' },
+      ...(selbst ? [{ label: 'Machen wir selbst', sub: 'Einkauf wie kalkuliert', icon: icon('home'), value: '__selbst' }] : [])]);
+    if (!w2) return null;
+    if (w2 === '__anderer') return (await Partner.waehlen()) || null;
+    if (w2 !== '__selbst') { const p = Partner.byId(w2); if (window.Sperre?.ist?.(p) && !(await Sperre.pruefen(p, 'Gewerk vergeben', Partner.speichern))) return null; }
+    return w2;
+  }
+  async function vergabeVergeben(w, list, g) {
+    const e = vergabeGewerke(w, list).find((x) => x.g === g); if (!e) return;
+    const pid = await vgSubWaehlen(e, `Gewerk ${e.name} vergeben an`, true); if (!pid) return;
+    const selbst = pid === '__selbst', ang = (e.v?.angebote || []).find((a) => a.partnerId === pid), pz = vgPreis(e, selbst ? '' : pid);
+    const vor = ang ? ang.ek : pz.ek;
+    const ek = await vgPreisFrage(selbst ? `${e.name}: machen wir selbst` : `${e.name} an ${Partner.titel(Partner.byId(pid))}`, e, vor, selbst ? 0 : pz.mat, 'Vergeben',
+      selbst ? 'Vorausgefüllt mit dem Einkauf der Kalkulation.' : ang ? 'Vorausgefüllt mit seinem Angebot.' : pz.fehlt ? `Vorausgefüllt aus Angebot und Preisliste, ${pz.fehlt} ${pz.fehlt === 1 ? 'Position hat' : 'Positionen haben'} keinen Preis des Subs. Bitte den echten Preis eintragen.` : 'Vorausgefüllt aus Angebot und Preisliste des Subs. Bitte den echten Preis eintragen.');
+    if (ek === null) return;
+    const v = vgEintrag(w, g);
+    Object.assign(v, { stand: 'vergeben', partnerId: selbst ? '' : pid, selbst, ek, mat: selbst ? 0 : pz.mat, vk: e.vk, t: Date.now(), wer: window.Kalender?.wer?.() || '' });
+    await save(w);
+    if (!selbst) { try { await saZeitleiste(Partner.byId(pid), `Gewerk ${e.name} vergeben: Projekt „${w.titel || 'Projekt'}“, ${eur2(ek)} netto`); } catch (er) { console.warn(er); } }
+    await todoZu(`vergabe:${w.id}:${g}`);
+    const offen = vergabeGewerke(w, list).filter((x) => vgStand(x.v) !== 'vergeben');
+    if (!offen.length && (await abTodoNachVergabe(w, list))) toast('Alle Gewerke vergeben. To-do „Auftragsbestätigung schicken“ ist angelegt.', 5000);
+    else toast(`${e.name} vergeben. ${vgMargeText(e, v)}`, 5000);
+    await neuZeichnen(w);
+  }
+  async function vergabeAnfragen(w, list, g) {
+    const e = vergabeGewerke(w, list).find((x) => x.g === g); if (!e) return;
+    const pid = await vgSubWaehlen(e, `Gewerk ${e.name}: wen anfragen?`, false); if (!pid) return;
+    let bilder = [];
+    try { const k = Kunden.byId(w.kundeId); if (k) bilder = (await Bilder.laden(k.id, w.objektId || '')).bilder.filter((b) => b.projektId === w.id); } catch {}
+    const ok = await Pruefen.anSub(w, list, bilder, { pid, bereiche: e.raeume }); // nur die Bereiche mit diesem Gewerk
+    if (!ok) return;
+    const v = vgEintrag(w, g);
+    if (v.stand !== 'vergeben') v.stand = 'angefragt';
+    v.anfragen = [...(v.anfragen || []).filter((x) => x.partnerId !== pid), { partnerId: pid, t: Date.now() }];
+    await save(w);
+    await neuZeichnen(w);
+  }
+  async function vergabePreisEintragen(w, list, g) {
+    const e = vergabeGewerke(w, list).find((x) => x.g === g); if (!e) return;
+    const l = (e.v?.anfragen || []).filter((x) => Partner.byId(x.partnerId));
+    let pid = l[0]?.partnerId;
+    if (l.length > 1) pid = await sheet('Preis von wem?', l.map((x) => ({ label: Partner.titel(Partner.byId(x.partnerId)), sub: (e.v.angebote || []).find((a) => a.partnerId === x.partnerId) ? 'Preis schon eingetragen' : 'noch kein Preis', icon: icon('user'), value: x.partnerId })));
+    if (!pid) return;
+    const alt = (e.v.angebote || []).find((a) => a.partnerId === pid);
+    const ek = await vgPreisFrage(`Angebot von ${Partner.titel(Partner.byId(pid))}`, e, alt?.ek || 0, vgPreis(e, pid).mat, 'Preis eintragen', 'Preis aus seinem Angebot, netto. Danach vergleichen und vergeben.');
+    if (ek === null) return;
+    const v = vgEintrag(w, g);
+    v.angebote = [...(v.angebote || []).filter((a) => a.partnerId !== pid), { partnerId: pid, ek, t: Date.now() }];
+    await save(w);
+    await neuZeichnen(w);
+  }
+  /** Abschnitt „Vergabe“ in der Projekt-Übersicht: je Gewerk offen → angefragt → vergeben, Vorschlag, Vergleich, Marge. */
+  async function vergabeKarte(el, w, list) {
+    if (!['geplant', ''].includes(norm(w.status))) { el.innerHTML = ''; return; }
+    const A = window.Angebot._intern; await A.preisliste();
+    const l = vergabeGewerke(w, list);
+    if (!el.isConnected) return;
+    if (!l.length) { el.innerHTML = ''; return; }
+    const rang = (s) => VG_STAND.findIndex(([id]) => id === s);
+    const n = l.filter((e) => vgStand(e.v) === 'vergeben').length;
+    el.innerHTML = `<div class="sec-h"><h2>Vergabe</h2><span class="count">${n}/${l.length}</span></div>
+      <div class="card sa-karte vg-karte"><ul class="sa-l">${l.map((e) => {
+        const st = vgStand(e.v), v = e.v || {};
+        const ang = (v.angebote || []).slice().sort((a, b) => a.ek - b.ek);
+        const vs = e.vorschlag[0];
+        const info = st === 'vergeben' ? `<p class="vg-marge">${esc(vgMargeText(e, v))}</p>`
+          : `<small class="muted">${esc([`Verkauft ${eur2(e.vk)}`, vs ? `Vorschlag: ${Partner.titel(Partner.byId(vs.id))} (${vs.warum})` : 'Noch kein passender Sub'].join(' · '))}</small>`;
+        const vergl = st !== 'vergeben' && (v.anfragen || []).length ? `<ul class="vg-vergl">${(v.anfragen || []).map((x) => ({ x, a: ang.find((a) => a.partnerId === x.partnerId) })).sort((p, q) => (p.a ? p.a.ek : 1e12) - (q.a ? q.a.ek : 1e12))
+          .map(({ x, a }) => `<li>${esc(Partner.titel(Partner.byId(x.partnerId)) || 'Partner')}: ${a ? `${esc(eur2(a.ek))} · Rohertrag ${esc(eur2(e.vk - a.ek - vgPreis(e, x.partnerId).mat))}` : 'noch kein Preis'}</li>`).join('')}</ul>` : '';
+        const knopf = (attr, txt, ic, zweit = true) => `<button type="button" class="btn ${zweit ? 'secondary ' : ''}small" ${attr}="${esc(e.g)}">${icon(ic)} ${txt}</button>`;
+        return `<li class="sa-z vg-z" data-vg="${esc(e.g)}">
+          <div class="sa-kopf"><b>${esc(e.name)}</b><span class="sa-schritte">${VG_STAND.map(([id, nn]) => `<i class="${rang(st) >= rang(id) ? 'on' : ''}">${nn}</i>`).join('')}</span></div>
+          ${info}${vergl}
+          <div class="sa-knoepfe">
+            ${st !== 'vergeben' ? knopf('data-vgvg', 'Vergeben', 'check', false) + knopf('data-vganf', 'Anfragen', 'mail') : ''}
+            ${st === 'angefragt' ? knopf('data-vgpr', 'Preis eintragen', 'euro') : ''}
+            ${st === 'vergeben' ? knopf('data-vgweg', 'Ändern', 'edit') : ''}
+          </div></li>`;
+      }).join('')}</ul>
+      <p class="hint" style="margin:6px 0 0">${n < l.length ? 'Erst vergeben, dann unten den Auftrag an den Sub schicken. ' : ''}Der echte Einkauf zeigt gleich den Rohertrag. DOM schickt nichts von selbst.</p></div>`;
+    const fehler = (er) => { console.error(er); toast('Ging nicht: ' + er.message, 5000); };
+    $$('[data-vgvg]', el).forEach((b) => (b.onclick = () => vergabeVergeben(w, list, b.dataset.vgvg).catch(fehler)));
+    $$('[data-vganf]', el).forEach((b) => (b.onclick = () => vergabeAnfragen(w, list, b.dataset.vganf).catch(fehler)));
+    $$('[data-vgpr]', el).forEach((b) => (b.onclick = () => vergabePreisEintragen(w, list, b.dataset.vgpr).catch(fehler)));
+    $$('[data-vgweg]', el).forEach((b) => (b.onclick = async () => {
+      const v = w.vergabe?.[b.dataset.vgweg]; if (!v) return;
+      if (!confirm('Vergabe dieses Gewerks zurücknehmen? Ein schon erstellter Auftrag an den Sub bleibt, wie er ist.')) return;
+      v.stand = (v.anfragen || []).length ? 'angefragt' : 'offen'; delete v.partnerId; delete v.ek; delete v.mat; delete v.selbst;
+      await save(w); await neuZeichnen(w);
+    }));
+  }
   // ---------- v148: Dringlichkeit gelb, Baustart mitteilen, Vorauszahlung (Runde 17, B3 B4 B5 B7) ----------
   const tageBis = (iso) => (iso ? -seitTagen(iso) : null);
   /** Subs des Projekts (Preise im gewählten Angebot oder in w.subAuftraege), die noch nicht bestätigt haben. Braucht AngebotDaten im Speicher. */
   function subOffenIds(w) {
-    let ids = new Set();
-    try { ids = subIdsVon(gewaehlt(w)); } catch {}
-    for (const e of w?.subAuftraege || []) if (e?.partnerId) ids.add(e.partnerId);
+    const ids = subBeteiligt(w);
     return [...ids].filter((id) => window.Partner?.byId(id) && (w.subAuftraege || []).find((e) => e.partnerId === id)?.stand !== 'bestaetigt');
   }
   const subOffenNamen = (w) => subOffenIds(w).map((id) => Partner.titel(Partner.byId(id))).filter(Boolean).join(', ');
@@ -2815,7 +3010,8 @@ window.Projekt = (() => {
   }
   /** Kleine Hinweise in Projektlisten (Karte, PC-Tabelle, Dashboard): Unterschrift ausstehend (v151), Sub-Bestätigung fehlt (v148). */
   function listeHinweise(x) {
-    return (x?.ua ? ' <span class="pc-gelb pc-ua">Unterschrift ausstehend</span>' : '') + (subGelb(x) ? ' <span class="pc-gelb">Sub-Bestätigung fehlt</span>' : '');
+    const vg = +x?.vgOffen || 0;
+    return (x?.ua ? ' <span class="pc-gelb pc-ua">Unterschrift ausstehend</span>' : '') + (vg ? ` <span class="pc-gelb pc-vg">${vg === 1 ? '1 Gewerk' : vg + ' Gewerke'} nicht vergeben</span>` : '') + (subGelb(x) ? ' <span class="pc-gelb">Sub-Bestätigung fehlt</span>' : '');
   }
   function subGelbHtml(w) {
     const n = subGelb(w); if (!n) return '';
@@ -2835,8 +3031,7 @@ window.Projekt = (() => {
     const out = [], k = Kunden.byId(w.kundeId);
     if (k) out.push({ an: 'kunde', kunde: true, name: Kunden.name(k) || 'Kunde' });
     if (window.AngebotDaten) await AngebotDaten.liste(w);
-    let ids = new Set(); try { ids = subIdsVon(gewaehlt(w)); } catch {}
-    for (const e of w.subAuftraege || []) if (e?.partnerId) ids.add(e.partnerId);
+    const ids = subBeteiligt(w);
     for (const id of ids) {
       const p = window.Partner?.byId(id); if (!p) continue;
       const e = (w.subAuftraege || []).find((x) => x.partnerId === id);
@@ -3281,7 +3476,7 @@ window.Projekt = (() => {
     return w2;
   }
 
-  return { unterschriftOffen: uaOffen, unterschriftAblegen, abTodoNachVergabe, bindungVon, kalkUnsicher, zusageMuendlich, listeHinweise, absageFragen, absageWiedervorlage, absageAbw, alsVorlageKopieren, plusMonate, automatik, anlegen, angebotVersendet, gesperrt, gesperrtFrage, angebotKopieren, dateiZeigen, nachfassen, nachfassTage, nachfassFaellig, nachfassUeber, nachfassStaffel, nachfassFuerMich, nachfassStand, nachfassVorschlag, nachgefasst, nachfassNachricht, nachfassEmpfaenger, subAbsageListe, verfasserVon, teamIdVon, zusageUnterschrieben, zusageTodos, nachweisText, ansprechName, ansprechIds, projektWer, einplanTodosWer, EINPLAN_ARTEN, subAuftragListe, subLeistungen, subAuftragPdf, frei48b, subGelb, subOffenIds, bsEmpfaenger, bpKalender, bpEnde, bpEinsatzSatz, vzHinweis, seitTagen, STATUS, ANGEBOT, ALLE, PHASEN, phase, farbe, pill, norm, zugesagt, statusName, statusKurz, raumAngebot, angebotMerken, forget, neu, neuDirekt, neuFuer, kundeUebernehmen, oeffnen, view, mappeView, moodboardView, migrate, raum, raeume, raumGespeichert, raumEntfernt, save, wahl, PKG_IDS, _intern: { gesamtDoc, kundeUnterschreibt, wegFragen, wegText, versandStand, versandPruefen, sendenMitMappe, alsVersendet, angebotSpeichern, titel, addRoom, raumAusScan, raumAnlegen, reiterSetzen, auftragsbestaetigung } };
+  return { vergabeGewerke, vergabeStand: vgStand, vergabePreis: vgPreis, subBeteiligt, unterschriftOffen: uaOffen, unterschriftAblegen, abTodoNachVergabe, bindungVon, kalkUnsicher, zusageMuendlich, listeHinweise, absageFragen, absageWiedervorlage, absageAbw, alsVorlageKopieren, plusMonate, automatik, anlegen, angebotVersendet, gesperrt, gesperrtFrage, angebotKopieren, dateiZeigen, nachfassen, nachfassTage, nachfassFaellig, nachfassUeber, nachfassStaffel, nachfassFuerMich, nachfassStand, nachfassVorschlag, nachgefasst, nachfassNachricht, nachfassEmpfaenger, subAbsageListe, verfasserVon, teamIdVon, zusageUnterschrieben, zusageTodos, nachweisText, ansprechName, ansprechIds, projektWer, einplanTodosWer, EINPLAN_ARTEN, subAuftragListe, subLeistungen, subAuftragPdf, frei48b, subGelb, subOffenIds, bsEmpfaenger, bpKalender, bpEnde, bpEinsatzSatz, vzHinweis, seitTagen, STATUS, ANGEBOT, ALLE, PHASEN, phase, farbe, pill, norm, zugesagt, statusName, statusKurz, raumAngebot, angebotMerken, forget, neu, neuDirekt, neuFuer, kundeUebernehmen, oeffnen, view, mappeView, moodboardView, migrate, raum, raeume, raumGespeichert, raumEntfernt, save, wahl, PKG_IDS, _intern: { gesamtDoc, kundeUnterschreibt, wegFragen, wegText, versandStand, versandPruefen, sendenMitMappe, alsVersendet, angebotSpeichern, titel, addRoom, raumAusScan, raumAnlegen, reiterSetzen, auftragsbestaetigung } };
 })();
 // Ältere Aufrufe (PR „Wohnungen“) laufen weiter
 window.Wohnung = { neu: () => Projekt.neu(), oeffnen: (id) => Projekt.oeffnen(id), view: () => Projekt.view(), raumGespeichert: (p) => Projekt.raumGespeichert(p), raumEntfernt: (p) => Projekt.raumEntfernt(p) };
