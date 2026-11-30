@@ -359,12 +359,15 @@ window.Rechnung = (() => {
     const titel = art === 'schluss' ? r.artName : `${stufe}. Abschlagsrechnung`;
     header(titel, [Kunden.name(k) || w.customer, w.titel].filter(Boolean).join(' · '), { label: 'Zurück', fn: fertig });
     const f = window.Fortschritt?.kurz(w);
+    // v158 (A10): Fortschritt nach Wert als Info, kein Vorschlag
+    const fw = art === 'abschlag' && vorgabe('abschlagFortschritt') !== 'nein' && window.Fortschritt?.wertVon ? await Fortschritt.wertVon(w) : null;
     const anschrift = () => Kunden.postanschrift(k) || [Kunden.name(k) || w.customer, ...String(w.address || '').split(/\s*,\s*|\n/)].filter(Boolean);
     const hinweisAbschlag = () => {
       const zusammen = st.abschlNetto + r.netto;
       const t = [];
       if (a.netto) t.push(`Auftrag ${eur(a.netto)} netto. Mit diesem Abschlag sind ${proz((zusammen / a.netto) * 100)} berechnet.`);
       if (f?.n && vorgabe('abschlagFortschritt') !== 'nein') t.push(`Baufortschritt: ${f.fertig} von ${f.n} Schritten erledigt (${Math.round((f.fertig / f.n) * 100)} %).`);
+      if (fw) t.push(`Fortschritt nach Wert ${fw.p} % (${eur(fw.fertig)} netto von ${eur(fw.gesamt)}), bereits abgerechnet ${eur(st.berechnet)} netto.`);
       if (a.netto && zusammen > a.netto * 0.9) t.push('Achtung: Die Abschläge sind zusammen über 90 % des Auftrags. Bei Privatkunden ist das oft nicht erlaubt (§ 650m BGB).');
       return t.map((x) => esc(x)).join('<br>');
     };
@@ -760,5 +763,5 @@ window.Rechnung = (() => {
     return { offen, name, html: offen.map((r) => zeile(r).replace('<b>', `<b>${esc(name(r))} · `)).join('') };
   }
 
-  return { laden, liste, fuerProjekt, projektAbschnitt, uebersicht, detail, auftrag, zahlbetrag, ueberfaellig, istOffen, gilt, neu, nachtrag, zeile, standVon, artName, _intern: { pdf, stand, texteStd } };
+  return { laden, liste, fuerProjekt, projektAbschnitt, uebersicht, detail, auftrag, zahlbetrag, ueberfaellig, istOffen, gilt, neu, nachtrag, zeile, standVon, artName, _intern: { pdf, stand, texteStd, erstellen } };
 })();
